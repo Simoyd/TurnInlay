@@ -169,6 +169,7 @@ public sealed partial class OpenCodeControlTests
         var options = CreateReasoningRenderOptions();
         var item = new OpenCodeMessageViewItem(outerId);
         item.Apply(CreateReasoningRenderState(initialOuter, options));
+        Assert.Single(item.Blocks).Working!.RestoreExpansionState(true, true);
         var initialMessages = Assert.Single(item.Blocks).Working!.Messages;
         Assert.Equal([nestedId, nestedId], initialMessages.Select(message => message.Id).ToArray());
         initialMessages[0].Blocks.Single().Reasoning!.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);

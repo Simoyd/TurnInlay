@@ -418,6 +418,11 @@ public partial class OpenCodeControl
         }
 
         _viewModel.SetTranscriptDetailExpansion(detail, !detail.IsExpanded);
+        if (detail is OpenCodeWorkingSpanViewItem { IsExpanded: true })
+        {
+            _viewModel.RefreshMaterializedToolChildSessionNavigationTargets(
+                _lastPublishedSessionBoundTasks, EffectiveFeatureToggles().ShowChildSessions);
+        }
         if (detail is OpenCodeCompactionSummaryViewItem summary)
         {
             if (summary.IsExpanded)

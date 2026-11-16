@@ -408,14 +408,14 @@ public sealed partial class OpenCodeControlTests
                     () => ReadStringProperty(control.DataContext!, "StatusText") == "Urgent tool state",
                     TimeSpan.FromSeconds(2));
 
-            Assert.Equal("# A", ReadMessagePlainText(control, "msg-stream"));
+            Assert.Empty(ReadViewModelMessages(control));
             Assert.Equal(initialPresentationSequence, ReadNonPublicField<long>(control, "_presentationDiagnosticSequence"));
             Assert.DoesNotContain(renderer.StartedMarkdown, markdown => markdown is "# B" or "# C");
 
             var catchUpCount = 0;
             var inputCheckpoint = new TaskCompletionSource<(string Text, long PresentationSequence)>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var currentMessage = Assert.IsAssignableFrom<INotifyPropertyChanged>(ReadViewModelMessages(control).Single());
-            currentMessage.PropertyChanged += (_, _) =>
+            var collection = ((OpenCodeControlViewModel)control.DataContext!).Messages;
+            collection.CollectionChanged += (_, _) =>
             {
                 if (ReadMessagePlainText(control, "msg-stream") != "# C" || catchUpCount != 0)
                 {
@@ -679,7 +679,7 @@ public sealed partial class OpenCodeControlTests
                     && ReadBoolProperty(control.DataContext!, "HasPendingApproval"),
                 TimeSpan.FromSeconds(2));
 
-            Assert.Equal("initial", ReadMessagePlainText(control, "msg-initial"));
+            Assert.Empty(ReadViewModelMessages(control));
             Assert.Equal(string.Empty, ReadMessagePlainText(control, "msg-latest"));
             Assert.NotEqual(OpenCodeControlSyncScope.None, ReadNonPublicField<OpenCodeControlSyncScope>(control, "_transcriptPresentationPendingScope"));
             Assert.Equal(hiddenPresentationSequence, ReadNonPublicField<long>(control, "_presentationDiagnosticSequence"));

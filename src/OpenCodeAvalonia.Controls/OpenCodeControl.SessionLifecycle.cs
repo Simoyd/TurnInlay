@@ -396,7 +396,7 @@ public partial class OpenCodeControl
                 _transcriptPresentationPendingScope |= OpenCodeControlSyncScope.Transcript;
             }
 
-            return backgroundDrain;
+            return markPending ? backgroundDrain : Task.WhenAll(backgroundDrain, _viewModel.DetachAndRetireAllRenderStatesAsync());
         }
 
         var retiredLifetime = _transcriptPresentationLifetime;
@@ -410,7 +410,9 @@ public partial class OpenCodeControl
         DetachTranscriptPresentationIfNeeded(_activeSession);
         ResetSelectedCompactionPresentation();
         UpdateThinkingAnimation();
-        var drain = Task.WhenAll(lifetimeDrain, backgroundDrain, _viewModel.DetachAndRetireAllRenderStatesAsync());
+        var drain = Task.WhenAll(lifetimeDrain, backgroundDrain,
+            markPending ? _viewModel.SuspendRenderOperationsAsync() : _viewModel.DetachAndRetireAllRenderStatesAsync());
+        ReleaseRetiredTranscriptContainers();
         lock (_retiredPresentationGate)
         {
             _retiredPresentationDrains.Add(drain);
@@ -957,6 +959,7 @@ public partial class OpenCodeControl
             RestoreReasoningFocus(reasoningFocusRequest, reasoningFocusGeneration);
             RestoreToolFocus(toolFocusRequest, toolFocusGeneration);
             RestoreCompactionFocus(compactionFocusRequest);
+            ReleaseRetiredTranscriptContainers();
         }
         _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);
         UpdateRecordedUserMessageState(activeSession.Messages);

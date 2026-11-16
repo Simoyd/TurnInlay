@@ -255,7 +255,11 @@ public sealed partial class OpenCodeControlTests
                 Assert.Equal(3, history.Count);
                 Assert.Equal("prompt", history[0].Id);
                 Assert.Equal("last", history[2].Id);
-                Assert.Equal(new[] { "work", "first", "notice" }, history[1].Blocks.Single().Working!.Messages.Select(message => message.Id));
+                var working = history[1].Blocks.Single().Working!;
+                Assert.Empty(working.Messages);
+                Assert.Equal(new[] { "work", "first", "notice" }, working.Sources.Select(message => message.Id));
+                working.RestoreExpansionState(true, true);
+                Assert.Equal(new[] { "work", "first", "notice" }, working.Messages.Select(message => message.Id));
                 Assert.DoesNotContain(history, message => message.Id == "summary");
                 Assert.Single(viewModel.Messages, message => message.Id == "summary");
             }

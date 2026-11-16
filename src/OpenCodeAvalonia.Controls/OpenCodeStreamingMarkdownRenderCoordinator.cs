@@ -107,6 +107,13 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         return operations.Length == 0 ? Task.CompletedTask : Task.WhenAll(operations);
     }
 
+    internal IReadOnlySet<string> PendingMessageIds()
+    {
+        lock (_gate)
+            return _slots.Where(pair => pair.Value.IsInFlight || HasUnrenderedLatest(pair.Value))
+                .Select(pair => pair.Key.MessageId).ToHashSet(StringComparer.Ordinal);
+    }
+
     public Task RemoveAsync(string messageId)
     {
         Task[] operations;

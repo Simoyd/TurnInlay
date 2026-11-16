@@ -81,6 +81,7 @@ public partial class OpenCodeControl
     {
         foreach (var summary in EnumerateCompactionSummaries())
         {
+            _ = _viewModel.RetireMessageRenderStatesAsync(summary.SourceMessageIds);
             _viewModel.DiscardNestedTranscriptExpansionState(summary.Messages);
             summary.ResetVolatileState();
         }
@@ -111,8 +112,7 @@ public partial class OpenCodeControl
         }
 
         var messageIds = summaries
-            .SelectMany(static summary => summary.Messages)
-            .Select(static message => message.Id)
+            .SelectMany(static summary => summary.SourceMessageIds)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         foreach (var summary in summaries)
@@ -185,7 +185,7 @@ public partial class OpenCodeControl
         {
             var summaries = EnumerateCompactionSummaries().ToArray();
             var selectedDrain = _viewModel.RetireMessageRenderStatesAsync(
-                summaries.SelectMany(static summary => summary.Messages).Select(static message => message.Id));
+                summaries.SelectMany(static summary => summary.SourceMessageIds));
             renderDrain = Task.WhenAll(selectedDrain, DrainOwnedRenderOperationsAsync());
             foreach (var summary in summaries)
             {

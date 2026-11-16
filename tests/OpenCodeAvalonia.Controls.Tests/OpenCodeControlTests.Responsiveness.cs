@@ -71,7 +71,7 @@ public sealed partial class OpenCodeControlTests
                 session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
                 var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
                 await WaitUntilAsync(() => viewModel.Messages.Any(message => message.Blocks.Any(block => block.IsWorking)), TimeSpan.FromSeconds(2));
-                var nested = viewModel.GetMessage("intermediate")!;
+                Assert.Null(viewModel.GetMessage("intermediate"));
                 if (removeSource)
                 {
                     session.Messages = [prompt];
@@ -85,7 +85,11 @@ public sealed partial class OpenCodeControlTests
                 if (removeSource) Assert.Null(viewModel.GetMessage("intermediate"));
                 else
                 {
+                    var group = viewModel.Messages.SelectMany(message => message.Blocks).Single(block => block.IsWorking).Working!;
+                    group.RestoreExpansionState(true, true);
+                    var nested = viewModel.GetMessage("intermediate")!;
                     Assert.Equal("Intermediate body", Assert.Single(nested.TextBlocks).Text);
+                    Assert.Equal(1, renderer.StartCount);
                     session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
                     await WaitForLayoutAsync(3);
                     Assert.Same(nested, viewModel.GetMessage("intermediate"));

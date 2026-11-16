@@ -793,9 +793,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         bool allowMonitorChildSessionApprovalActions,
         string? fixedHeaderTitle)
     {
-        _streamingMarkdownPresentationLifetime = synchronizeTranscriptPresentation
-            ? presentationLifetime
-            : null;
+        // Lazy disclosure activation can occur after an urgent non-transcript sync.
+        // Retain the current active lifetime; actual suspension/retirement clears it.
+        _streamingMarkdownPresentationLifetime = presentationLifetime;
         if (scope == OpenCodeControlSyncScope.None)
         {
             return;
@@ -1185,7 +1185,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             foreach (var block in host.Blocks)
             {
                 if (block.Working is not { } candidate
-                    || !candidate.Messages.Any(child => string.Equals(child.Id, childMessageId, StringComparison.Ordinal)))
+                    || !candidate.Sources.Any(child => string.Equals(child.Id, childMessageId, StringComparison.Ordinal)))
                 {
                     continue;
                 }
@@ -1216,6 +1216,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             if (!ReferenceEquals(summary, target) && summary.IsExpanded)
             {
+                _ = RetireMessageRenderStatesAsync(summary.SourceMessageIds);
                 ResetNestedExpansionState(summary.Messages);
                 summary.ResetVolatileState();
                 summary.RestoreExpansionState(false, hasOperatorExpansionState: false);
@@ -1224,6 +1225,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (!isExpanded)
         {
+            _ = RetireMessageRenderStatesAsync(target.SourceMessageIds);
             ResetNestedExpansionState(target.Messages);
             target.ResetVolatileState();
         }
@@ -1607,7 +1609,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetFinalOutputMessageIds(session));
         var projected = ProjectTranscriptBaseline(session, source);
         ResetTranscriptOwnerStateIfSessionChanged(session.SessionId);
-        var currentOwners = ReconcileMaterializedPresentationOwners(session);
+        var currentOwners = ReconcileMaterializedPresentationOwners(session, projected);
         renderOptions = renderOptions with
         {
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
@@ -1657,6 +1659,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             if (summary!.Descriptor != history.SelectedCompactionRegion.Descriptor)
             {
+                _ = RetireMessageRenderStatesAsync(summary.SourceMessageIds);
                 summary.ResetVolatileState();
                 summary.RestoreExpansionState(false, false);
             }
@@ -1766,9 +1769,15 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         _transcriptOwnerSessionId = normalizedSessionId;
     }
 
-    private IReadOnlySet<string> ReconcileMaterializedPresentationOwners(IOpenCodeSession session)
+    private readonly HashSet<string> _renderSourceOwners = new(StringComparer.Ordinal);
+
+    private IReadOnlySet<string> ReconcileMaterializedPresentationOwners(IOpenCodeSession session, IReadOnlyList<OpenCodeMessage> projected)
     {
-        var currentOwners = GetProjectionPresentationOwnerIds(session);
+        var currentOwners = GetProjectionPresentationOwnerIds(session, projected);
+        var retired = _renderSourceOwners.Where(owner => !currentOwners.Contains(owner)).ToArray();
+        if (retired.Length > 0) _ = RetireMessageRenderStatesAsync(retired);
+        _renderSourceOwners.Clear();
+        _renderSourceOwners.UnionWith(currentOwners);
 
         PruneMaterializedPresentationOwnerState(owner => !currentOwners.Contains(owner));
 
@@ -1981,10 +1990,16 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             _messagesById.Remove(staleId);
         }
 
-        Messages.Clear();
-        foreach (var message in next)
+        // Preserve unaffected containers/selection. A completed interval changes only
+        // the replaced prefix/suffix, not every earlier message in the conversation.
+        for (var index = Messages.Count - 1; index >= 0; index--)
+            if (!projectedIds.Contains(Messages[index].Id)) Messages.RemoveAt(index);
+        for (var index = 0; index < next.Length; index++)
         {
-            Messages.Add(message);
+            if (index < Messages.Count && ReferenceEquals(Messages[index], next[index])) continue;
+            var existing = Messages.IndexOf(next[index]);
+            if (existing >= 0) Messages.Move(existing, index);
+            else Messages.Insert(index, next[index]);
         }
 
         return new RenderApplyCounts(projected.Count, changed, projected.Count - changed);

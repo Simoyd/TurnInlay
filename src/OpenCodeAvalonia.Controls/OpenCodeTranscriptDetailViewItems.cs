@@ -48,11 +48,16 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
 {
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
+    private IReadOnlyList<OpenCodeMessageViewItem> _messages = [];
+    private bool _materialized;
+    private readonly Func<IReadOnlyList<OpenCodeMessageViewItem>, IReadOnlyList<OpenCodeMessageViewItem>> _materialize;
 
-    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeMessageViewItem> messages, string displayText = "Working")
+    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeMessage> sources,
+        Func<IReadOnlyList<OpenCodeMessageViewItem>, IReadOnlyList<OpenCodeMessageViewItem>> materialize, string displayText = "Working")
     {
         ExpansionKey = expansionKey;
-        Messages = messages;
+        Sources = sources;
+        _materialize = materialize;
         DisplayText = displayText;
     }
 
@@ -61,9 +66,24 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
 
     public string ExpansionKey { get; }
 
-    public IReadOnlyList<OpenCodeMessageViewItem> Messages { get; }
+    internal IReadOnlyList<OpenCodeMessage> Sources { get; }
+    internal IReadOnlyList<OpenCodeMessageViewItem> MaterializedMessages => _messages;
 
-    public bool HasMessages => Messages.Count > 0;
+    public IReadOnlyList<OpenCodeMessageViewItem> Messages
+    {
+        get
+        {
+            if (!IsExpanded) return [];
+            if (!_materialized)
+            {
+                _messages = _materialize(_messages);
+                _materialized = true;
+            }
+            return _messages;
+        }
+    }
+
+    public bool HasMessages => Sources.Count > 0;
 
     public bool IsExpanded
     {
@@ -74,6 +94,7 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
             {
                 OnPropertyChanged(nameof(ToggleGlyph));
                 OnPropertyChanged(nameof(AutomationName));
+                OnPropertyChanged(nameof(Messages));
             }
         }
     }
@@ -92,6 +113,14 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
 
     public void ResetVolatileState()
     {
+        _messages = [];
+        _materialized = false;
+        IsExpanded = false;
+    }
+
+    internal void ReuseMaterializedMessages(OpenCodeWorkingSpanViewItem previous)
+    {
+        if (previous.IsExpanded) _messages = previous.MaterializedMessages;
     }
 }
 
@@ -105,6 +134,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     private readonly bool _canRecall;
     private OpenCodeCompactionRegionBody? _appliedRange;
     private string[] _appliedCurrentSummaryIds = [];
+    internal IReadOnlyList<string> SourceMessageIds { get; private set; } = [];
 
     public OpenCodeCompactionSummaryViewItem(
         string expansionKey,
@@ -212,6 +242,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
                     AvailableActions = message.AvailableActions & ~OpenCodeMessageActionAvailability.Retry,
                 })
                 .ToArray();
+            SourceMessageIds = source.SelectMany(OpenCodeControlViewModel.EnumerateProjectedSourceIds).Distinct(StringComparer.Ordinal).ToArray();
             _messages = MessageFactory(source);
         }
 
@@ -230,6 +261,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         _messages = Array.Empty<OpenCodeMessageViewItem>();
         _appliedRange = null;
         _appliedCurrentSummaryIds = [];
+        SourceMessageIds = [];
         _recallStatus = OpenCodeCompactionRegionBodyStatus.None;
         RecallErrorText = null;
         RaiseRecallStateChanged();

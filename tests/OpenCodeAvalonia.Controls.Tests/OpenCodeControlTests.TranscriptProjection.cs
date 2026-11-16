@@ -303,8 +303,9 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal([true], events);
             Assert.Equal(2, ReadViewModelMessages(control).Count(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal)));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == continuation.Id);
-            var firstGroup = ((OpenCodeControlViewModel)control.DataContext!).GetMessage(continuation.Id);
-            Assert.NotNull(firstGroup);
+            Assert.Null(((OpenCodeControlViewModel)control.DataContext!).GetMessage(continuation.Id));
+            Assert.Contains(((OpenCodeControlViewModel)control.DataContext!).Messages.SelectMany(message => message.Blocks)
+                .Where(block => block.Working is not null).SelectMany(block => block.Working!.Sources), source => source.Id == continuation.Id);
             Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == finalB.Id);
 
             window.Close();
@@ -503,7 +504,8 @@ public sealed partial class OpenCodeControlTests
                 TimeSpan.FromSeconds(2));
             await WaitForLayoutAsync(6);
 
-            Assert.Contains(NotifyCollectionChangedAction.Reset, collectionActions);
+            Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
+            Assert.Contains(NotifyCollectionChangedAction.Remove, collectionActions);
             var mappedAnchor = ReadNonPublicField<object?>(control, "_transcriptViewportAnchor");
             Assert.NotNull(mappedAnchor);
             Assert.Equal(workingHostId, ReadProperty<string>(mappedAnchor!, "MessageId"));
@@ -525,7 +527,8 @@ public sealed partial class OpenCodeControlTests
 
             var hostMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == workingHostId);
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(hostMessage)), "Working");
-            Assert.Equal(children.Append(continuation).Select(static child => child.Id), ReadProperty<IEnumerable<object>>(working, "Messages").Select(message => ReadProperty<string>(message, "Id")));
+            Assert.Empty(((OpenCodeWorkingSpanViewItem)working).Messages);
+            Assert.Equal(children.Append(continuation).Select(static child => child.Id), ((OpenCodeWorkingSpanViewItem)working).Sources.Select(message => message.Id));
 
             await CloseWindowAndDrainAsync(window);
             await fakeSession.DisposeAsync();
@@ -1232,6 +1235,7 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
             var workingBlock = Assert.Single(ReadTranscriptBlocks(messages[1]));
             var working = ReadProperty<object>(workingBlock, "Working");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             var nestedMessages = ReadProperty<IEnumerable<object>>(working, "Messages").ToArray();
             var hiddenTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(Assert.Single(nestedMessages))), "Tool");
             Assert.StartsWith("Todos — 0/1 complete — Running", ReadProperty<string>(hiddenTool, "Header"), StringComparison.Ordinal);
@@ -1279,6 +1283,8 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain(rowIds, id => string.Equals(id, "msg-tool", StringComparison.Ordinal));
             Assert.DoesNotContain(rowIds, id => id.StartsWith("oca-activity:", StringComparison.Ordinal));
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
+            Assert.Empty(((OpenCodeWorkingSpanViewItem)working).Messages);
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             var nestedMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
             Assert.Equal("msg-tool", ReadProperty<string>(nestedMessage, "Id"));
             var nestedTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedMessage)), "Tool");
@@ -1549,9 +1555,6 @@ public sealed partial class OpenCodeControlTests
             window.Show();
 
             await WaitUntilAsync(() => ReadViewModelMessages(control).Any(), TimeSpan.FromSeconds(2));
-            await WaitUntilAsync(
-                () => string.Equals(ReadWorkingNestedTaskActivitySummaryText(control, "msg-task"), "↳ Bash: initial hidden", StringComparison.Ordinal),
-                TimeSpan.FromSeconds(2));
             var initialIds = ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).ToArray();
             var workingRowId = Assert.Single(initialIds, id => id.StartsWith("oca-working:", StringComparison.Ordinal));
             Assert.Equal(["msg-start", workingRowId, "msg-final"], initialIds);
@@ -1564,6 +1567,7 @@ public sealed partial class OpenCodeControlTests
                 new Button { CommandParameter = working },
                 new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(4);
+            Assert.Equal("↳ Bash: initial hidden", ReadWorkingNestedTaskActivitySummaryText(control, "msg-task"));
             var nestedToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), button =>
                 button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button));
             var nestedGrid = Assert.IsType<Grid>(nestedToggle.Content);
@@ -3520,6 +3524,7 @@ public sealed partial class OpenCodeControlTests
                     control,
                     "_transcriptPresentationLifetime");
                 Assert.NotSame(oldLifetime, freshLifetime);
+                await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 2, TimeSpan.FromSeconds(2));
                 var currentSummary = ReadProperty<object>(
                     Assert.Single(ReadTranscriptBlocks(ReadViewModelMessages(control).First())),
                     "CompactionSummary");
@@ -3911,12 +3916,11 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
             Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
             var error = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"), message =>
                 string.Equals(ReadProperty<string>(message, "Id"), "msg-terminal-error", StringComparison.Ordinal));
             Assert.Equal("PromptError", ReadEnumName(Assert.Single(ReadTranscriptBlocks(error)), "Kind"));
-            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await WaitForLayoutAsync(2);
-
             var visibleText = window.GetVisualDescendants()
                 .OfType<TextBlock>()
                 .Where(block => block.IsVisible)
@@ -4361,7 +4365,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("msg-start", ids[0]);
             Assert.StartsWith("oca-working:", ids[1], StringComparison.Ordinal);
             Assert.Equal("msg-final", ids[2]);
-            Assert.Contains(NotifyCollectionChangedAction.Reset, collectionActions);
+            Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
+            Assert.Contains(NotifyCollectionChangedAction.Remove, collectionActions);
             var visibleText = VisibleText(window);
             Assert.Contains("Working", visibleText);
             Assert.Contains("Final summarized answer", visibleText);
@@ -4462,6 +4467,8 @@ public sealed partial class OpenCodeControlTests
 
             var firstWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessages[0])), "Working");
             var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessages[1])), "Working");
+            ((OpenCodeWorkingSpanViewItem)firstWorking).RestoreExpansionState(true, true);
+            ((OpenCodeWorkingSpanViewItem)secondWorking).RestoreExpansionState(true, true);
             var firstHiddenMessage = Assert.Single(ReadProperty<IEnumerable<object>>(firstWorking, "Messages"));
             var secondHiddenMessage = Assert.Single(ReadProperty<IEnumerable<object>>(secondWorking, "Messages"));
             var firstTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(firstHiddenMessage, "Blocks")), "Tool");
@@ -4525,8 +4532,8 @@ public sealed partial class OpenCodeControlTests
                 id => id.StartsWith("oca-working:", StringComparison.Ordinal));
             Assert.Equal(["msg-start", workingMessageId, "msg-final"], messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
-            var hiddenMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
-            Assert.Equal("msg-tool", ReadProperty<string>(hiddenMessage, "Id"));
+            Assert.Empty(((OpenCodeWorkingSpanViewItem)working).Messages);
+            Assert.Equal("msg-tool", Assert.Single(((OpenCodeWorkingSpanViewItem)working).Sources).Id);
 
             var visibleText = window.GetVisualDescendants()
                 .OfType<TextBlock>()

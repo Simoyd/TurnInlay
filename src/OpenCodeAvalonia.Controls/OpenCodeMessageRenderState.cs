@@ -42,9 +42,16 @@ internal sealed record OpenCodeMessageRenderCacheEntry(
     int Fingerprint,
     bool UsesStreamingMarkdown,
     OpenCodeMessageRenderState RenderState,
-    long EstimatedBytes);
+    long EstimatedBytes)
+{
+    internal OpenCodeMessage? Source { get; init; }
+    internal int Dependencies { get; init; }
+}
 
-internal sealed record OpenCodeMarkdownRenderCacheEntry(OpenCodeMarkdownParseResult Result, long EstimatedBytes);
+internal sealed record OpenCodeMarkdownRenderCacheEntry(OpenCodeMarkdownParseResult Result, long EstimatedBytes)
+{
+    internal HashSet<string> Owners { get; } = new(StringComparer.Ordinal);
+}
 
 internal readonly record struct OpenCodeMarkdownRenderRequest(string MessageId, int BlockOrdinal, string Markdown);
 
@@ -163,16 +170,10 @@ internal sealed class OpenCodeMessageRenderState
         {
             var workingPart = message.Parts.OfType<OpenCodeWorkingSpanMessagePart>().FirstOrDefault();
             var hiddenMessages = workingPart?.Messages ?? Array.Empty<OpenCodeMessage>();
-            var workingMessages = hiddenMessages
-                .Select((hiddenMessage, index) => CreateNestedMessageViewItem(
-                    hiddenMessage,
-                    options,
-                    getMarkdownParseResult,
-                    restoreToolExpansionOverride,
-                    restoreTranscriptDetailExpansionOverride,
-                    useTightTrailingSpacing: index == hiddenMessages.Count - 1))
-                .ToArray();
-            var working = new OpenCodeWorkingSpanViewItem(OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(message.Id), workingMessages, workingPart?.DisplayText ?? "Working");
+            var working = new OpenCodeWorkingSpanViewItem(OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(message.Id), hiddenMessages,
+                previous => CreateNestedMessageViewItems(hiddenMessages, options, getMarkdownParseResult,
+                    restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride, previous: previous, tightTrailingSpacing: true),
+                workingPart?.DisplayText ?? "Working");
             restoreTranscriptDetailExpansionOverride(working);
             return new OpenCodeMessageRenderState(
                 fingerprint,
@@ -661,18 +662,25 @@ internal sealed class OpenCodeMessageRenderState
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
         Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
         bool suppressEmptySummaryNotices = false,
-        bool useTightTrailingSpacing = false)
+        bool useTightTrailingSpacing = false,
+        OpenCodeMessageViewItem? previous = null)
     {
         var suppressEmptyAssistantNotice = suppressEmptySummaryNotices && message.Metadata.IsSummaryMessage;
+        var fingerprint = ComputeFingerprint(message, options, suppressEmptyAssistantNotice);
+        if (previous is { HasRenderState: true } && previous.RenderFingerprint == fingerprint)
+        {
+            previous.SetUsesTightTrailingSpacing(useTightTrailingSpacing);
+            return previous;
+        }
         var renderState = Create(
             message,
             options,
-            ComputeFingerprint(message, options, suppressEmptyAssistantNotice),
+            fingerprint,
             suppressEmptyAssistantNotice,
             getMarkdownParseResult,
             restoreToolExpansionOverride,
             restoreTranscriptDetailExpansionOverride);
-        var viewItem = new OpenCodeMessageViewItem(message.Id);
+        var viewItem = previous ?? new OpenCodeMessageViewItem(message.Id);
         viewItem.Apply(renderState);
         viewItem.SetUsesTightTrailingSpacing(useTightTrailingSpacing);
         return viewItem;
@@ -684,17 +692,21 @@ internal sealed class OpenCodeMessageRenderState
         Func<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
         Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
-        bool suppressEmptySummaryNotices = false)
+        bool suppressEmptySummaryNotices = false,
+        IReadOnlyList<OpenCodeMessageViewItem>? previous = null,
+        bool tightTrailingSpacing = false)
     {
-        return messages
-            .SelectMany(OpenCodeControlViewModel.ProjectRetryAttempts)
-            .Select(message => CreateNestedMessageViewItem(
+        var previousById = previous?.GroupBy(item => item.Id).ToDictionary(group => group.Key, group => new Queue<OpenCodeMessageViewItem>(group));
+        var sources = messages.SelectMany(OpenCodeControlViewModel.ProjectRetryAttempts).ToArray();
+        return sources
+            .Select((message, index) => CreateNestedMessageViewItem(
                 message,
                 options,
                 getMarkdownParseResult,
                 restoreToolExpansionOverride,
                 restoreTranscriptDetailExpansionOverride,
-                suppressEmptySummaryNotices))
+                suppressEmptySummaryNotices, tightTrailingSpacing && index == sources.Length - 1,
+                previousById?.GetValueOrDefault(message.Id)?.TryDequeue(out var old) == true ? old : null))
             .ToArray();
     }
 
@@ -980,6 +992,23 @@ internal sealed class OpenCodeMessageRenderState
         }
 
         hash.Add(options.ShowMessageActions ? (int)message.AvailableActions : 0);
+        return hash.ToHashCode();
+    }
+
+    internal static int ComputeDependencies(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmpty, bool streaming)
+    {
+        var hash = new HashCode();
+        hash.Add(suppressEmpty); hash.Add(streaming);
+        hash.Add(options.ShowMarkdown); hash.Add(options.ShowReasoning);
+        hash.Add(options.ShowCompactionMarkers); hash.Add(options.ShowCompactionRecall);
+        hash.Add(options.ShowDiagnostics); hash.Add(options.ShowMessageActions);
+        hash.Add(options.AllowGranularActions); hash.Add(options.ShowChildSessions);
+        hash.Add(CultureInfo.CurrentCulture.Name, StringComparer.Ordinal);
+        // A group's descendants can gain/lose Final metadata or task decoration
+        // without replacing the canonical transcript source reference.
+        foreach (var id in OpenCodeControlViewModel.EnumerateProjectedSourceIds(message))
+            hash.Add(options.CompleteFinalOutputMessageIds.Contains(id));
+        hash.Add(options.ReplacementContext.GetMessageFingerprint(message), StringComparer.Ordinal);
         return hash.ToHashCode();
     }
 

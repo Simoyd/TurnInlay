@@ -31,7 +31,11 @@ internal sealed partial class OpenCodeControlViewModel
 
     private bool ApplyMessageRenderState(OpenCodeMessageViewItem item, OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown)
     {
-        var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options, suppressEmptyAssistantNotice, useStreamingMarkdown);
+        var dependencies = OpenCodeMessageRenderState.ComputeDependencies(message, options, suppressEmptyAssistantNotice, useStreamingMarkdown);
+        var fingerprint = _messageRenderCache.TryGetValue(message.Id, out var cached)
+            && ReferenceEquals(cached.Source, message) && cached.Dependencies == dependencies
+                ? cached.Fingerprint
+                : OpenCodeMessageRenderState.ComputeFingerprint(message, options, suppressEmptyAssistantNotice, useStreamingMarkdown);
         // Mounted rows remain authoritative after bounded cache eviction. Invalidation on
         // accepted streaming completion or lifetime/options changes still forces reconstruction.
         if (item.HasRenderState && item.RenderFingerprint == fingerprint)
@@ -61,7 +65,8 @@ internal sealed partial class OpenCodeControlViewModel
             RestoreTranscriptDetailExpansionOverride);
         RemoveMessageRenderCacheEntry(message.Id);
         var estimatedBytes = EstimateMessageRenderBytes(message);
-        _messageRenderCache[message.Id] = new OpenCodeMessageRenderCacheEntry(fingerprint, useStreamingMarkdown, renderState, estimatedBytes);
+        _messageRenderCache[message.Id] = new OpenCodeMessageRenderCacheEntry(fingerprint, useStreamingMarkdown, renderState, estimatedBytes)
+        { Source = message, Dependencies = OpenCodeMessageRenderState.ComputeDependencies(message, options, suppressEmptyAssistantNotice, useStreamingMarkdown) };
         _messageRenderCacheEstimatedBytes += estimatedBytes;
         TouchRenderCache(message.Id);
         TrimRenderCache();
@@ -112,6 +117,7 @@ internal sealed partial class OpenCodeControlViewModel
         var markdown = request.Markdown;
         if (_markdownRenderCache.TryGetValue(markdown, out var cached))
         {
+            cached.Owners.Add(request.MessageId);
             TouchMarkdownRenderCache(markdown);
             return cached.Result;
         }
@@ -123,16 +129,18 @@ internal sealed partial class OpenCodeControlViewModel
             : OpenCodeMarkdownRenderer.EmptyResult;
     }
 
-    private void CacheMarkdownParseResult(string markdown, OpenCodeMarkdownParseResult rendered)
+    private void CacheMarkdownParseResult(string messageId, string markdown, OpenCodeMarkdownParseResult rendered)
     {
-        if (_markdownRenderCache.ContainsKey(markdown))
+        if (_markdownRenderCache.TryGetValue(markdown, out var existing))
         {
+            existing.Owners.Add(messageId);
             TouchMarkdownRenderCache(markdown);
             return;
         }
 
         var estimatedBytes = EstimateMarkdownRenderBytes(markdown, rendered);
         _markdownRenderCache[markdown] = new OpenCodeMarkdownRenderCacheEntry(rendered, estimatedBytes);
+        _markdownRenderCache[markdown].Owners.Add(messageId);
         _markdownRenderCacheEstimatedBytes += estimatedBytes;
         TouchMarkdownRenderCache(markdown);
         TrimMarkdownRenderCache();
@@ -163,13 +171,29 @@ internal sealed partial class OpenCodeControlViewModel
     internal bool ApplyStreamingMarkdownRenderAvailable(OpenCodeStreamingMarkdownRenderAvailableEventArgs args)
     {
         var message = GetMessage(args.MessageId);
-        if (message is null || !IsCurrentStreamingMarkdownOwner(message, args)
+        if (message is null)
+        {
+            // A previously visible source may now belong to a closed Working group.
+            // Accept its already-started pure parse into bounded data, not hidden UI.
+            var source = _projectedMessages.SelectMany(EnumerateProjectedMessages).FirstOrDefault(candidate => candidate.Id == args.MessageId);
+            var parts = source?.Parts.FirstOrDefault() is OpenCodeRetrySegmentMessagePart segment
+                ? segment.Source.Parts.Skip(segment.Start).Take(segment.End - segment.Start) : source?.Parts;
+            if (ReferenceEquals(_streamingMarkdownPresentationLifetime, args.Lifetime)
+                && parts?.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == args.Markdown) == true
+                && _streamingMarkdownRenderCoordinator.TryAcceptCompletion(args.Completion))
+            {
+                CacheMarkdownParseResult(args.MessageId, args.Markdown, args.Result);
+                return true;
+            }
+            return false;
+        }
+        if (!IsCurrentStreamingMarkdownOwner(message, args)
             || !_streamingMarkdownRenderCoordinator.TryAcceptCompletion(args.Completion))
         {
             return false;
         }
 
-        CacheMarkdownParseResult(args.Markdown, args.Result);
+        CacheMarkdownParseResult(args.MessageId, args.Markdown, args.Result);
         // Update only this materialized row, not its entire Working/selected-history
         // parent. Otherwise bounded parse-cache eviction can repeatedly restart siblings.
         var owner = Messages.First(root => ReferenceEquals(root, message)
@@ -250,7 +274,8 @@ internal sealed partial class OpenCodeControlViewModel
     internal Task RetireMessageRenderStatesAsync(IEnumerable<string> messageIds)
     {
         var drains = new List<Task>();
-        foreach (var messageId in messageIds.Distinct(StringComparer.Ordinal))
+        var retired = messageIds.ToHashSet(StringComparer.Ordinal);
+        foreach (var messageId in retired)
         {
             RemoveMessageRenderCacheEntry(messageId);
             if (_messageRenderCacheNodes.Remove(messageId, out var node))
@@ -261,20 +286,53 @@ internal sealed partial class OpenCodeControlViewModel
             drains.Add(_streamingMarkdownRenderCoordinator.RemoveAsync(messageId));
         }
 
-        _markdownRenderCache.Clear();
-        _markdownRenderCacheNodes.Clear();
-        _markdownRenderCacheLru.Clear();
-        _markdownRenderCacheEstimatedBytes = 0;
+        foreach (var (text, entry) in _markdownRenderCache.ToArray())
+        {
+            entry.Owners.ExceptWith(retired);
+            if (entry.Owners.Count != 0) continue;
+            _markdownRenderCache.Remove(text);
+            if (_markdownRenderCacheNodes.Remove(text, out var node)) _markdownRenderCacheLru.Remove(node);
+            _markdownRenderCacheEstimatedBytes -= entry.EstimatedBytes;
+        }
         return drains.Count == 0 ? Task.CompletedTask : Task.WhenAll(drains);
+    }
+
+    internal Task SuspendRenderOperationsAsync()
+    {
+        var pending = _streamingMarkdownRenderCoordinator.PendingMessageIds();
+        foreach (var root in Messages)
+        {
+            var descendants = EnumeratePresentedMessages([root]).ToArray();
+            if (!descendants.Any(message => pending.Contains(message.Id))) continue;
+            foreach (var message in descendants.Where(message => pending.Contains(message.Id))) message.InvalidateRenderState();
+            root.InvalidateRenderState();
+            RemoveMessageRenderCacheEntry(root.Id);
+        }
+        _streamingMarkdownPresentationLifetime = null;
+        // Reset the bound collection, not ItemsRepeater.ItemsSource: the latter
+        // clears framework children before its recycle pool can release ownership.
+        // Only budgeted render/parse cache entries survive a hidden presentation.
+        Messages.Clear();
+        _messagesById.Clear();
+        _inlineThinkingIndicatorOwner = null;
+        return _streamingMarkdownRenderCoordinator.ClearAsync();
     }
 
     internal Task DetachAndRetireAllRenderStatesAsync()
     {
+        _projectedBaseline = null;
+        _projectedSource = null;
+        _projectedMessages = [];
+        _renderSourceOwners.Clear();
+        _streamingMarkdownPresentationLifetime = null;
         var backgroundDrain = RetireBackgroundActivities();
         var messageIds = Messages.Select(static message => message.Id).ToArray();
         InvalidateMessageRenderStates();
         var retired = RetireMessageRenderStatesAsync(messageIds);
         var cleared = ClearRenderCaches();
+        Messages.Clear();
+        _messagesById.Clear();
+        _inlineThinkingIndicatorOwner = null;
         return retired.IsCompletedSuccessfully && cleared.IsCompletedSuccessfully && backgroundDrain.IsCompletedSuccessfully
             ? Task.CompletedTask
             : Task.WhenAll(retired, cleared, backgroundDrain);

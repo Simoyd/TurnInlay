@@ -71,6 +71,8 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await WaitForLayoutAsync(4);
+            await ((OpenCodeControlViewModel)control.DataContext!).DrainRenderOperationsAsync();
+            await WaitForLayoutAsync(2);
             var message = Assert.Single(ReadViewModelMessages(control));
 
             Assert.Equal("Reasoning", ReadEnumName(ReadTranscriptBlocks(message).First(), "Kind"));
@@ -2114,6 +2116,9 @@ Safe paragraph.
             Assert.Equal(new CornerRadius(4), detailRadius);
             Assert.Equal(new CornerRadius(4), nestedRadius);
 
+            foreach (var toggle in window.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && button.IsEffectivelyVisible).ToArray())
+                toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(3);
             var namedBorders = window.GetVisualDescendants().OfType<Border>().ToArray();
             Border[] NamedBorders(string name)
             {
@@ -2823,6 +2828,9 @@ Safe paragraph.
             window.Show();
             await WaitForLayoutAsync(4);
 
+            window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ToolDetailToggleButton" && button.IsEffectivelyVisible)
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
             foreach (var (content, expectedText, expectedAction) in new[]
                      {
                          ("Copy input", "{\"command\":\"dotnet test\"}", "copy-tool-input"),

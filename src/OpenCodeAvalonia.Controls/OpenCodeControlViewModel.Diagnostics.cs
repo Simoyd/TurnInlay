@@ -63,9 +63,11 @@ internal sealed partial class OpenCodeControlViewModel
             index,
             block.Kind.ToString(),
             block.Kind == OpenCodeTranscriptBlockKind.ChildSession ? "child-session:redacted" : block.Key,
-            nestedMessages.Select(message => message.Id).ToArray(),
+            block.Working?.Sources.Select(message => message.Id).ToArray()
+                ?? nestedMessages.Select(message => message.Id).ToArray(),
             block.CompactionSummary?.SummaryPreview,
             block.Working?.IsExpanded ?? block.CompactionSummary?.IsExpanded,
-            nestedMessages.Sum(message => message.ToolSegments.Count) + (block.Tool is null ? 0 : 1));
+            (block.Working?.Sources.Sum(message => message.Parts.OfType<OpenCodeToolMessagePart>().Count())
+                ?? nestedMessages.Sum(message => message.ToolSegments.Count)) + (block.Tool is null ? 0 : 1));
     }
 }

@@ -214,6 +214,7 @@
                           HorizontalAlignment="Stretch"
                           ClipToBounds="False">
               <Grid x:Name="TranscriptMessageGroup"
+                    controls:DeferredTranscriptContent.Message="{Binding}"
                     HorizontalAlignment="Stretch"
                     ClipToBounds="False"
                     ColumnDefinitions="6,3,6,3,6,*,6"
@@ -277,6 +278,7 @@
                                                              ActionGap="{DynamicResource OpenCodeControlMessageFooterGap}"
                                                               ContentHorizontalAlignment="{Binding $parent[ItemsControl].DataContext.Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}">
                             <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}">
+                              <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsWorking}"><DataTemplate>
                               <StackPanel IsVisible="{Binding IsWorking}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                               <Button x:Name="WorkingDetailToggleButton"
                                       Classes="ocaChrome toolDetailToggle"
@@ -291,7 +293,9 @@
                               </Grid>
                             </Button>
                            </StackPanel>
+                              </DataTemplate></controls:DeferredTranscriptContent>
 
+                          <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsCompactionSummary}"><DataTemplate>
                           <StackPanel IsVisible="{Binding IsCompactionSummary}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                              <Button x:Name="CompactionSummaryToggleButton"
                                       Classes="ocaChrome toolDetailToggle"
@@ -306,10 +310,12 @@
                                 <TextBlock Grid.Column="1" FontStyle="Italic" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                               </Grid>
                             </Button>
-                            </StackPanel>
+                             </StackPanel>
+                          </DataTemplate></controls:DeferredTranscriptContent>
 
+                          <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsGeneratedContext}"><DataTemplate>
                           <StackPanel IsVisible="{Binding IsGeneratedContext}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
-                            <Border x:Name="QueuedBackgroundResultIndicator" IsVisible="{Binding $parent[ItemsControl].DataContext.IsQueued}"
+                            <Border x:Name="QueuedBackgroundResultIndicator" IsVisible="{Binding $parent[controls:DeferredTranscriptContent].Message.IsQueued}"
                                     HorizontalAlignment="Left" Padding="{DynamicResource OpenCodeControlQueuedIndicatorPadding}"
                                     Background="{StaticResource OpenCodeControlInfoCardBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlInfoCardStrokeBrush}"
                                     BorderThickness="1" CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}"
@@ -331,6 +337,7 @@
                                 <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                               </Grid>
                             </Button>
+                            <controls:DeferredTranscriptContent IsContentEnabled="{Binding GeneratedContext.IsExpanded}"><DataTemplate>
                             <Border x:Name="GeneratedContextDetailBubble" IsVisible="{Binding GeneratedContext.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                               <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding GeneratedContext}">
                                 <WrapPanel>
@@ -343,9 +350,12 @@
                                   <SelectableTextBlock Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ExpandedText}" TextWrapping="Wrap" />
                                </StackPanel>
                              </Border>
+                            </DataTemplate></controls:DeferredTranscriptContent>
                               <SelectableTextBlock IsVisible="{Binding GeneratedContext.HasPreview}" Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding GeneratedContext.PreviewText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                              </StackPanel>
 
+                          </DataTemplate></controls:DeferredTranscriptContent>
+                            <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsProtocolNotice}"><DataTemplate>
                             <Border x:Name="ProtocolNoticeBlock" IsVisible="{Binding IsProtocolNotice}" IsHitTestVisible="{Binding IsSelectableProtocolNotice}" Focusable="False" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6" automation:AutomationProperties.Name="{Binding ProtocolNoticeText}">
                                <Grid>
                                  <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding IsSelectableProtocolNotice}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ProtocolNoticeText}" TextWrapping="Wrap" />
@@ -353,9 +363,11 @@
                                </Grid>
                              </Border>
 
-                          <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding IsText}" HorizontalAlignment="{Binding $parent[ItemsControl].DataContext.Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
+                            </DataTemplate></controls:DeferredTranscriptContent>
+                          <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsText}"><DataTemplate>
+                          <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding IsText}" HorizontalAlignment="{Binding $parent[controls:DeferredTranscriptContent].Message.Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
                             <Border x:Name="QueuedFollowUpIndicator"
-                                    IsVisible="{Binding $parent[ItemsControl].DataContext.IsQueued}"
+                                    IsVisible="{Binding $parent[controls:DeferredTranscriptContent].Message.IsQueued}"
                                     HorizontalAlignment="Right"
                                     Padding="{DynamicResource OpenCodeControlQueuedIndicatorPadding}"
                                     Background="{StaticResource OpenCodeControlInfoCardBackgroundBrush}"
@@ -367,7 +379,7 @@
                               <TextBlock FontSize="11"
                                          FontWeight="SemiBold"
                                          Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
-                                         Text="{Binding $parent[ItemsControl].DataContext.QueuedStatusText}" />
+                                         Text="{Binding $parent[controls:DeferredTranscriptContent].Message.QueuedStatusText}" />
                             </Border>
                             <Border x:Name="TranscriptTextBlock" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                               <Grid>
@@ -377,23 +389,36 @@
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Margin="{Binding VisualMargin}" Spacing="{DynamicResource OpenCodeControlMarkdownBlockSpacing}">
-                                        <controls:SelectableRichProseText Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsSelectableProseIsland}" Blocks="{Binding RichProseBlocks}" AreLinksEnabled="{Binding AllowsGranularActions}" LinkOpenRequested="OnRichProseLinkOpenRequested" LinkCopyRequested="OnRichProseLinkCopyRequested" LinkContextMenuOpened="OnRichProseLinkContextMenuOpened" FontSize="15" LineHeight="{Binding RichProseLineHeight}" Foreground="{DynamicResource OpenCodeControlTextBrush}" TextWrapping="Wrap" />
-                                        <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
-                                        <SelectableTextBlock Classes="ocaChrome markdownHeading transcriptSelectableHitArea" IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsSelectableProseIsland}"><DataTemplate>
+                                        <controls:SelectableRichProseText Classes="ocaChrome markdownText transcriptSelectableHitArea" Blocks="{Binding RichProseBlocks}" AreLinksEnabled="{Binding AllowsGranularActions}" LinkOpenRequested="OnRichProseLinkOpenRequested" LinkCopyRequested="OnRichProseLinkCopyRequested" LinkContextMenuOpened="OnRichProseLinkContextMenuOpened" FontSize="15" LineHeight="{Binding RichProseLineHeight}" Foreground="{DynamicResource OpenCodeControlTextBrush}" TextWrapping="Wrap" />
+                                        </DataTemplate></controls:DeferredTranscriptContent>
+                                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsParagraph}"><DataTemplate>
+                                        <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                        </DataTemplate></controls:DeferredTranscriptContent>
+                                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsHeading}"><DataTemplate>
+                                        <SelectableTextBlock Classes="ocaChrome markdownHeading transcriptSelectableHitArea" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                        </DataTemplate></controls:DeferredTranscriptContent>
                                         <Border x:Name="MarkdownSourceBlankLineSeparator" IsVisible="{Binding IsSourceBlankLineSeparator}" MinHeight="{Binding SourceBlankLineVisualHeight}" Background="Transparent" IsHitTestVisible="False" automation:AutomationProperties.Name="Markdown source blank line" />
-                                      <Border x:Name="MarkdownQuoteBlock" IsVisible="{Binding IsQuote}" Padding="{DynamicResource OpenCodeControlMarkdownQuotePadding}" Background="{StaticResource OpenCodeControlMarkdownQuoteBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownQuoteStrokeBrush}" BorderThickness="2,0,0,0" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}">
+                                      <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsQuote}"><DataTemplate>
+                                      <Border x:Name="MarkdownQuoteBlock" Padding="{DynamicResource OpenCodeControlMarkdownQuotePadding}" Background="{StaticResource OpenCodeControlMarkdownQuoteBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownQuoteStrokeBrush}" BorderThickness="2,0,0,0" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}">
                                         <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                      </Border>
-                                     <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsListItem}" Margin="{DynamicResource OpenCodeControlMarkdownListItemMargin}" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                      </DataTemplate></controls:DeferredTranscriptContent>
+                                     <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsListItem}"><DataTemplate>
+                                     <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" Margin="{DynamicResource OpenCodeControlMarkdownListItemMargin}" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                     </DataTemplate></controls:DeferredTranscriptContent>
                                      <Border IsVisible="{Binding IsHorizontalRule}" Height="1" Background="{DynamicResource OpenCodeControlStrokeBrush}" />
-                                     <Border IsVisible="{Binding IsTable}" Background="{DynamicResource OpenCodeControlPanelSubtleBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" ClipToBounds="True">
+                                     <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsTable}"><DataTemplate>
+                                     <Border Background="{DynamicResource OpenCodeControlPanelSubtleBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" ClipToBounds="True">
                                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" AllowAutoHide="False">
                                          <Border Padding="{DynamicResource OpenCodeControlCodeBlockContentPadding}">
                                            <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" Text="{Binding DisplayText}" TextWrapping="NoWrap" automation:AutomationProperties.Name="Markdown table" />
                                          </Border>
                                        </ScrollViewer>
                                      </Border>
-                                     <Border x:Name="MarkdownCodeBlock" IsVisible="{Binding IsCodeBlock}" Background="{DynamicResource OpenCodeControlCodeBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" ClipToBounds="True">
+                                     </DataTemplate></controls:DeferredTranscriptContent>
+                                     <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsCodeBlock}"><DataTemplate>
+                                     <Border x:Name="MarkdownCodeBlock" Background="{DynamicResource OpenCodeControlCodeBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" ClipToBounds="True">
                                       <StackPanel Spacing="0">
                                          <Border x:Name="MarkdownCodeBlockHeader" Padding="{DynamicResource OpenCodeControlCodeBlockHeaderPadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlMarkdownCodeStrokeBrush}" BorderThickness="0,0,0,1">
                                           <DockPanel>
@@ -408,6 +433,7 @@
                                           </ScrollViewer>
                                        </StackPanel>
                                      </Border>
+                                     </DataTemplate></controls:DeferredTranscriptContent>
                                      <ItemsControl IsVisible="{Binding HasStandaloneLinks}" ItemsSource="{Binding Links}">
                                       <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -429,6 +455,8 @@
                           </Border>
                         </StackPanel>
 
+                          </DataTemplate></controls:DeferredTranscriptContent>
+                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsPromptError}"><DataTemplate>
                         <Border x:Name="PromptErrorBlock" IsVisible="{Binding IsPromptError}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlToolErrorBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="{Binding NoticeAutomationText}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding NoticeTitle}" TextWrapping="Wrap" />
@@ -436,6 +464,8 @@
                           </StackPanel>
                         </Border>
 
+                        </DataTemplate></controls:DeferredTranscriptContent>
+                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsPromptInterrupted}"><DataTemplate>
                         <Border x:Name="PromptInterruptedBlock" IsVisible="{Binding IsPromptInterrupted}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlInfoCardBackgroundBrush}" BorderBrush="#32445C" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="{Binding NoticeAutomationText}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding NoticeTitle}" TextWrapping="Wrap" />
@@ -443,6 +473,8 @@
                           </StackPanel>
                         </Border>
 
+                        </DataTemplate></controls:DeferredTranscriptContent>
+                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsReasoning}"><DataTemplate>
                         <StackPanel IsVisible="{Binding IsReasoning}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                           <Grid ColumnDefinitions="*,Auto"
                                 ColumnSpacing="{DynamicResource OpenCodeControlReasoningHeaderActionGap}"
@@ -474,6 +506,7 @@
                                     automation:AutomationProperties.Name="Copy reasoning"
                                     automation:AutomationProperties.HelpText="Copies the complete reasoning text, including the extracted title." />
                           </Grid>
+                          <controls:DeferredTranscriptContent IsContentEnabled="{Binding Reasoning.ShowBody}"><DataTemplate>
                           <Border x:Name="ReasoningDetailBody"
                                   IsVisible="{Binding Reasoning.ShowBody}"
                                   Margin="{DynamicResource OpenCodeControlReasoningBodyMargin}">
@@ -485,8 +518,11 @@
                                                  TextWrapping="Wrap"
                                                  automation:AutomationProperties.Name="Reasoning details" />
                           </Border>
+                          </DataTemplate></controls:DeferredTranscriptContent>
                         </StackPanel>
+                        </DataTemplate></controls:DeferredTranscriptContent>
 
+                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsTool}"><DataTemplate>
                         <StackPanel IsVisible="{Binding IsTool}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                           <Button x:Name="ToolDetailToggleButton"
                                   Classes="ocaChrome toolDetailToggle"
@@ -584,6 +620,7 @@
                               </ItemsControl>
                             </StackPanel>
                           </Border>
+                           <controls:DeferredTranscriptContent IsContentEnabled="{Binding Tool.IsExpanded}"><DataTemplate>
                            <Border x:Name="ToolDetailBubble" IsVisible="{Binding Tool.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#1E2A38" BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                             <Grid IsVisible="{Binding Tool.HasTitle}" ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
@@ -695,14 +732,19 @@
                             </ItemsControl>
                           </StackPanel>
                         </Border>
+                           </DataTemplate></controls:DeferredTranscriptContent>
                         </StackPanel>
+                        </DataTemplate></controls:DeferredTranscriptContent>
 
+                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsCompaction}"><DataTemplate>
                         <Border x:Name="CompactionMarkerBlock" IsVisible="{Binding IsCompaction}" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6">
                         <Grid ColumnDefinitions="*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding Compaction}">
                           <SelectableTextBlock Classes="transcriptSelectableHitArea" FontStyle="Italic" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
                         </Grid>
                       </Border>
 
+                        </DataTemplate></controls:DeferredTranscriptContent>
+                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsChildSession}"><DataTemplate>
                         <Border x:Name="ChildSessionBlock" IsVisible="{Binding IsChildSession}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{StaticResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                            <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
@@ -713,12 +755,15 @@
                         </Grid>
                       </Border>
 
+                        </DataTemplate></controls:DeferredTranscriptContent>
+                        <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsFile}"><DataTemplate>
                         <Button x:Name="FilePartBlock" Classes="ocaChrome ghost retainedFile" IsVisible="{Binding IsFile}" IsEnabled="{Binding File.CanActivate}" Click="OnOpenExternalClick" CommandParameter="{Binding File}" ToolTip.Tip="{Binding File.OpenHelp}" automation:AutomationProperties.Name="{Binding File.OpenHelp}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{DynamicResource OpenCodeControlAttachmentBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" HorizontalContentAlignment="Stretch">
                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
                            <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding File.DisplayName}" TextTrimming="CharacterEllipsis" />
                            <TextBlock Grid.Column="1" Text="{Binding File.OpenLabel}" />
                         </Grid>
                       </Button>
+                        </DataTemplate></controls:DeferredTranscriptContent>
                             </StackPanel>
                             <StackPanel x:Name="MessageActionCluster" IsVisible="{Binding HostsMessageActionCluster}" Orientation="Horizontal" VerticalAlignment="Top" Spacing="{DynamicResource OpenCodeControlMessageFooterGap}">
                               <Button Classes="ocaChrome messageIconAction" DataContext="{Binding $parent[ItemsControl].DataContext}" Click="OnCopyMessageClick" CommandParameter="{Binding}" IsVisible="{Binding CanCopy}" ToolTip.Tip="Copy message" automation:AutomationProperties.Name="Copy message">

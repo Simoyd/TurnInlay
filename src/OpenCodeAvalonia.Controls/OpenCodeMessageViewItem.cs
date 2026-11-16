@@ -205,15 +205,12 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
             var currentBlock = currentBlocks[currentIndex];
             matchedCurrent[currentIndex] = true;
+            if (currentBlock.Working is { } oldWorking && nextBlock.Working is { } newWorking)
+                newWorking.ReuseMaterializedMessages(oldWorking);
             PreserveExpansion(currentBlock.Reasoning, nextBlock.Reasoning);
             PreserveExpansion(currentBlock.GeneratedContext, nextBlock.GeneratedContext);
             PreserveExpansion(currentBlock.Working, nextBlock.Working);
             PreserveExpansion(currentBlock.CompactionSummary, nextBlock.CompactionSummary);
-
-            if (currentBlock.Working is { } currentWorking && nextBlock.Working is { } nextWorking)
-            {
-                PreserveNestedMessageExpansion(currentWorking.Messages, nextWorking.Messages);
-            }
 
             if (currentBlock.CompactionSummary is { IsExpanded: true } currentSummary
                 && nextBlock.CompactionSummary is { } nextSummary)
