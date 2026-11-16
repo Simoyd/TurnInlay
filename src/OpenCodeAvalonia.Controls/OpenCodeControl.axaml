@@ -883,10 +883,15 @@
 
           <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerSurfacePadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlComposerSurfaceCornerRadius}" HorizontalAlignment="Stretch">
             <StackPanel Spacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
-              <Border x:Name="SessionErrorCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{DynamicResource OpenCodeControlToolErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasError}" automation:AutomationProperties.Name="Session error" automation:AutomationProperties.HelpText="{Binding ErrorText}">
+              <Border x:Name="SessionErrorCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{DynamicResource OpenCodeControlToolErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowErrorNotice}" automation:AutomationProperties.Name="Session error" automation:AutomationProperties.HelpText="{Binding ErrorText}">
                 <StackPanel Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
                   <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlErrorTextBrush}" Text="Session error" />
-                  <SelectableTextBlock x:Name="SessionErrorText" FontSize="12" Foreground="{DynamicResource OpenCodeControlErrorTextBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" automation:AutomationProperties.Name="{Binding ErrorText}" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
+                    <SelectableTextBlock x:Name="SessionErrorText" FontSize="12" Foreground="{DynamicResource OpenCodeControlErrorTextBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" automation:AutomationProperties.Name="{Binding ErrorText}" />
+                    <Button x:Name="ClearSessionErrorButton" Grid.Column="1" Classes="ocaChrome ghost composerSecondaryAction sessionErrorClear" VerticalAlignment="Bottom" Click="OnClearSessionErrorClick" ToolTip.Tip="Clear this message without changing the session or retrying the action." automation:AutomationProperties.Name="Clear session error" automation:AutomationProperties.HelpText="Dismisses this message only. The session state and unsent draft are preserved.">
+                      <TextBlock Text="Clear" TextDecorations="Underline" />
+                    </Button>
+                  </Grid>
                 </StackPanel>
               </Border>
 

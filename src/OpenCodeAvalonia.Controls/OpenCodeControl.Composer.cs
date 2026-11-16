@@ -16,6 +16,16 @@ namespace OpenCodeAvalonia.Controls;
 
 public partial class OpenCodeControl
 {
+    private void OnClearSessionErrorClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { IsKeyboardFocusWithin: true } && !_composerTextBox.Focus())
+        {
+            _sessionMenuButton.Focus();
+        }
+
+        _viewModel.DismissErrorNotice();
+    }
+
     private void OnSubmitClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         RunUiAction(SubmitComposerDraftAsync);

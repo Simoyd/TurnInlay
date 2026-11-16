@@ -211,6 +211,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private string _titleText = DefaultTitleText;
     private string _statusText = "Not started";
     private string? _errorText;
+    private bool _isErrorNoticeDismissed;
     private bool _canCancel;
     private bool _canSubmit;
     private bool _canSubmitActiveRunFollowUp;
@@ -307,12 +308,22 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             if (SetField(ref _errorText, value))
             {
+                _isErrorNoticeDismissed = false;
                 OnPropertyChanged(nameof(HasError));
+                OnPropertyChanged(nameof(ShowErrorNotice));
             }
         }
     }
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
+
+    public bool ShowErrorNotice => HasError && !_isErrorNoticeDismissed;
+
+    public void DismissErrorNotice()
+    {
+        _isErrorNoticeDismissed = true;
+        OnPropertyChanged(nameof(ShowErrorNotice));
+    }
 
     public bool ShowShareConfirmation
     {
@@ -752,6 +763,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         StatusText = statusText;
         ErrorText = errorText;
+        // A newly reported action/startup failure is visible even when its text repeats.
+        _isErrorNoticeDismissed = false;
+        OnPropertyChanged(nameof(ShowErrorNotice));
     }
 
     public string ThinkingIndicatorText

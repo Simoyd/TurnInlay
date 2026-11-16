@@ -1951,7 +1951,7 @@ public partial class OpenCodeControl
             // Keep the causal runtime error when a later action is rejected because of it.
             // Control-only failures also need visible feedback with an attached session.
             var error = _activeSession?.LastError ?? ex.Message;
-            if (!_viewModel.HasError || !string.Equals(_viewModel.ErrorText, error, StringComparison.Ordinal))
+            if (!_viewModel.ShowErrorNotice || !string.Equals(_viewModel.ErrorText, error, StringComparison.Ordinal))
             {
                 _viewModel.SetControlStatus(_activeSession?.StatusText ?? "Error", error);
             }

@@ -126,6 +126,18 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
+  <Style Selector="Button.ocaChrome.ghost.sessionErrorClear">
+    <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlAccentStrongBrush}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.ocaChrome.ghost.sessionErrorClear:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.ocaChrome.ghost.sessionErrorClear:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlAccentStrongBrush}" />
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlGhostPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeBrush}" />
+  </Style>
+  <Style Selector="Button.ocaChrome.ghost.sessionErrorClear:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlAccentBrush}" />
+  </Style>
   <Style Selector="Button.ocaChrome.ghost.composerSuggestionAction">
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerCommandRowPadding}" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
