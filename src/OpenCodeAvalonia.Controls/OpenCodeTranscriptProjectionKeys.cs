@@ -9,8 +9,6 @@ internal static class OpenCodeTranscriptProjectionKeys
     public const string SyntheticWorkingMessagePrefix = "oca-working:";
     public const string SyntheticCompactionSummaryMessagePrefix = "oca-compacted:";
 
-    public const string SpanPre = "pre";
-
     public const string CopyReasoningAction = "copy-reasoning";
     public const string CopyToolInputAction = "copy-tool-input";
     public const string CopyToolOutputAction = "copy-tool-output";

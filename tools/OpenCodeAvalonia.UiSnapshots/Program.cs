@@ -381,6 +381,10 @@ internal static class SnapshotTargetCatalog
             new("control-phase-one-feedback-dark", "Child feedback editor focus and unavailable retained file, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneFeedbackDark)),
             new("control-pending-reply-light", "Held approval response in the existing card, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PendingReplyLight)),
             new("control-pending-reply-dark", "Held approval response in the existing card, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PendingReplyDark)),
+            new("control-working-collapsed-light", "One Working region, latest answer and independent background work, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.WorkingCollapsedLight)),
+            new("control-working-collapsed-dark", "One Working region, latest answer and independent background work, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.WorkingCollapsedDark)),
+            new("control-working-expanded-light", "Superseded answer and native notices inside the existing Working disclosure, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.WorkingExpandedLight)),
+            new("control-working-expanded-dark", "Superseded answer and native notices inside the existing Working disclosure, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.WorkingExpandedDark)),
             new("control-reasoning-lines", "OpenCodeControl with sanitized collapsed, expanded, active, long, and title-free reasoning lines.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ReasoningLines)),
             new("control-retry-failure", "Separate retry attempt rails with preserved partial content and stopped failure.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetryFailure)),
             new("control-retry-success", "Successful retry preserves the earlier failure without a stale pending notice.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetrySuccess)),
@@ -435,6 +439,10 @@ internal enum ControlFixtureKind
     PhaseOneFeedbackDark,
     PendingReplyLight,
     PendingReplyDark,
+    WorkingCollapsedLight,
+    WorkingCollapsedDark,
+    WorkingExpandedLight,
+    WorkingExpandedDark,
     BackgroundActiveLight,
     BackgroundActiveDark,
     BackgroundResultsLight,
@@ -469,6 +477,21 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
     public async Task<PopupProof> PrepareAsync(Window window)
     {
+        if (_kind is ControlFixtureKind.WorkingCollapsedLight or ControlFixtureKind.WorkingCollapsedDark
+            or ControlFixtureKind.WorkingExpandedLight or ControlFixtureKind.WorkingExpandedDark)
+        {
+            window.RequestedThemeVariant = _kind is ControlFixtureKind.WorkingCollapsedDark or ControlFixtureKind.WorkingExpandedDark
+                ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+            var working = _control.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WorkingDetailToggleButton" && button.IsEffectivelyVisible);
+            if (_kind is ControlFixtureKind.WorkingExpandedLight or ControlFixtureKind.WorkingExpandedDark)
+            {
+                working.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                working.Focus(NavigationMethod.Tab);
+                await Program.PumpRenderedFrameAsync(2);
+            }
+            _control.FindControl<ScrollViewer>("TranscriptScrollViewer")!.Offset = default;
+            return PopupProof.NotApplicable;
+        }
         if (_kind is ControlFixtureKind.PendingReplyLight or ControlFixtureKind.PendingReplyDark)
         {
             window.RequestedThemeVariant = _kind == ControlFixtureKind.PendingReplyDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
@@ -1015,6 +1038,28 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
 
     public static SnapshotFakeSession Create(ControlFixtureKind kind)
     {
+        if (kind is ControlFixtureKind.WorkingCollapsedLight or ControlFixtureKind.WorkingCollapsedDark
+            or ControlFixtureKind.WorkingExpandedLight or ControlFixtureKind.WorkingExpandedDark)
+        {
+            OpenCodeMessage Text(string id, OpenCodeMessageRole role, string text, OpenCodeMessageMetadata? metadata = null) =>
+                new(id, role, FixtureTime, [new OpenCodeTextMessagePart(text)], metadata ?? new(null, null), [], OpenCodeMessageActionAvailability.Copy);
+            return new SnapshotFakeSession
+            {
+                Messages = [
+                    Text("request", OpenCodeMessageRole.User, "Review the sample change and its background checks."),
+                    Text("work", OpenCodeMessageRole.Assistant, "Inspecting the sample implementation."),
+                    Text("instructions", OpenCodeMessageRole.System, "Complete fixture instructions.",
+                        new(null, null) { Notice = new(OpenCodeNativeNoticeKind.InstructionLoad, "Loaded fixture instructions") }),
+                    Text("earlier-answer", OpenCodeMessageRole.Assistant, "Initial review complete; background checks are still running."),
+                    Text("result", OpenCodeMessageRole.System, "Complete fixture result: the sample checks passed.",
+                        new(null, null) { BackgroundResult = new(OpenCodeBackgroundActivityKind.Shell, "Sample checks", OpenCodeBackgroundOutcome.Completed) }),
+                    Text("latest-answer", OpenCodeMessageRole.Assistant, "Review and background checks complete. The sample change is ready.",
+                        new(null, "build") { FinishReason = "stop" }),
+                ],
+                BackgroundActivities = [new("image", OpenCodeBackgroundActivityKind.Image, "Independent image task", OpenCodeBackgroundActivityState.Running, FixtureTime)],
+                Capabilities = RichCapabilities(kind),
+            };
+        }
         if (kind is ControlFixtureKind.PendingReplyLight or ControlFixtureKind.PendingReplyDark)
             return new SnapshotFakeSession
             {

@@ -25,7 +25,7 @@ namespace OpenCodeAvalonia.Controls.Tests;
 public sealed partial class OpenCodeControlTests
 {
     [Fact]
-    public void CurrentProjectionGroupsMaximalVisibleWorkingRunsAndPreservesChildIdentities()
+    public void CurrentProjectionGroupsWholeIntervalIncludingEmptyRowsAndPreservesChildIdentities()
     {
         var prompt = CreateTestMessage("prompt-a", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Prompt A")]);
         var reasoning = new OpenCodeMessage(
@@ -57,51 +57,44 @@ public sealed partial class OpenCodeControlTests
             new(final.Id, OpenCodeTranscriptSemanticRowKind.Final, final),
         ];
 
-        var projected = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(rows, groupWorkingByPrompt: true);
+        var projected = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(rows);
 
-        Assert.Equal(5, projected.Count);
+        Assert.Equal(3, projected.Count);
         Assert.Same(prompt, rows[0].Message);
         Assert.Equal(prompt.Id, projected[0].Id);
         Assert.Equal(
             OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(prompt.Id, reasoning.Id),
             projected[1].Id);
-        Assert.Equal(contentless.Id, projected[2].Id);
-        Assert.Equal(
-            OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(prompt.Id, later.Id),
-            projected[3].Id);
-        Assert.NotEqual(projected[1].Id, projected[3].Id);
-        Assert.Equal(final.Id, projected[4].Id);
+        Assert.Equal(final.Id, projected[2].Id);
 
         var firstRun = Assert.IsType<OpenCodeWorkingSpanMessagePart>(Assert.Single(projected[1].Parts));
-        Assert.Equal([reasoning.Id, tool.Id], firstRun.Messages.Select(static message => message.Id));
+        Assert.Equal([reasoning.Id, tool.Id, contentless.Id, later.Id], firstRun.Messages.Select(static message => message.Id));
         Assert.Same(reasoning, firstRun.Messages[0]);
         Assert.Same(tool, firstRun.Messages[1]);
         Assert.Equal(OpenCodeMessageActionAvailability.Copy, firstRun.Messages[0].AvailableActions);
         Assert.Equal("call-a", Assert.IsType<OpenCodeToolMessagePart>(Assert.Single(firstRun.Messages[1].Parts)).CallId);
-        var secondRun = Assert.IsType<OpenCodeWorkingSpanMessagePart>(Assert.Single(projected[3].Parts));
-        Assert.Same(later, Assert.Single(secondRun.Messages));
+        Assert.Same(later, firstRun.Messages[3]);
     }
 
     [Fact]
-    public void SelectedHistoryProjectionKeepsExistingSourceOwnedGrouping()
+    public void ProjectionGroupsByHumanIntervalRatherThanPerStepSourceOwners()
     {
         var prompt = CreateTestMessage("selected-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Selected prompt")]);
         var first = CreateTestMessage("selected-working-a", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("A")]);
         var second = CreateTestMessage("selected-working-b", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("B")]);
+        var final = CreateTestMessage("selected-final", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Final")]);
         OpenCodeTranscriptSemanticRow[] rows =
         [
             new(prompt.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, prompt),
             new(first.Id, OpenCodeTranscriptSemanticRowKind.Working, first) { SourceMessageId = "historical-owner-a" },
             new(second.Id, OpenCodeTranscriptSemanticRowKind.Working, second) { SourceMessageId = "historical-owner-b" },
+            new(final.Id, OpenCodeTranscriptSemanticRowKind.Final, final),
         ];
 
-        var selected = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(rows);
-        var current = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(rows, groupWorkingByPrompt: true);
+        var current = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(rows);
 
-        Assert.Equal(3, selected.Count);
-        Assert.Equal(OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("historical-owner-a", OpenCodeTranscriptProjectionKeys.SpanPre), selected[1].Id);
-        Assert.Equal(OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("historical-owner-b", OpenCodeTranscriptProjectionKeys.SpanPre), selected[2].Id);
-        Assert.Equal(2, current.Count);
+        Assert.Equal(3, current.Count);
+        Assert.Equal(OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(prompt.Id, first.Id), current[1].Id);
         Assert.Equal([first.Id, second.Id], Assert.IsType<OpenCodeWorkingSpanMessagePart>(Assert.Single(current[1].Parts)).Messages.Select(static message => message.Id));
     }
 
@@ -309,7 +302,9 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal([true], events);
             Assert.Equal(2, ReadViewModelMessages(control).Count(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal)));
-            Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == continuation.Id);
+            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == continuation.Id);
+            var firstGroup = ((OpenCodeControlViewModel)control.DataContext!).GetMessage(continuation.Id);
+            Assert.NotNull(firstGroup);
             Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == finalB.Id);
 
             window.Close();
@@ -405,11 +400,11 @@ public sealed partial class OpenCodeControlTests
                     [new OpenCodeTextMessagePart($"Raw working child {index:D2}")]))
                 .ToArray();
             var anchoredChild = children[^1];
-            var laterPrompts = Enumerable.Range(0, 24)
+            var laterNotices = Enumerable.Range(0, 24)
                 .Select(index => CreateTestMessage(
-                    $"later-prompt-{index:D2}",
-                    OpenCodeMessageRole.User,
-                    [new OpenCodeTextMessagePart($"Later prompt {index:D2}")]))
+                    $"later-notice-{index:D2}",
+                    OpenCodeMessageRole.System,
+                    [new OpenCodeTextMessagePart($"Later notice {index:D2}")]))
                 .ToArray();
             var continuation = new OpenCodeMessage(
                 "oca-continuation:v1:viewport-anchor",
@@ -423,7 +418,7 @@ public sealed partial class OpenCodeControlTests
             var initialMessages = priorMessages
                 .Append(prompt)
                 .Concat(children)
-                .Concat(laterPrompts)
+                .Concat(laterNotices)
                 .ToArray();
             var initialRows = priorMessages
                 .Select((message, index) => new OpenCodeTranscriptSemanticRow(
@@ -435,7 +430,7 @@ public sealed partial class OpenCodeControlTests
                     message.Id,
                     OpenCodeTranscriptSemanticRowKind.Ordinary,
                     message)))
-                .Concat(laterPrompts.Select(static message => new OpenCodeTranscriptSemanticRow(
+                .Concat(laterNotices.Select(static message => new OpenCodeTranscriptSemanticRow(
                     message.Id,
                     OpenCodeTranscriptSemanticRowKind.Ordinary,
                     message)))
@@ -477,7 +472,7 @@ public sealed partial class OpenCodeControlTests
             var collectionActions = new List<NotifyCollectionChangedAction>();
             Assert.IsAssignableFrom<INotifyCollectionChanged>(messages).CollectionChanged += (_, args) => collectionActions.Add(args.Action);
 
-            fakeSession.Messages = initialMessages.Append(final).ToArray();
+            fakeSession.Messages = priorMessages.Append(prompt).Concat(children).Append(continuation).Append(final).Concat(laterNotices).ToArray();
             fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>())
             {
                 CurrentRows = initialRows
@@ -490,14 +485,14 @@ public sealed partial class OpenCodeControlTests
                         continuation.Id,
                         OpenCodeTranscriptSemanticRowKind.Ordinary,
                         continuation))
-                    .Concat(laterPrompts.Select(static message => new OpenCodeTranscriptSemanticRow(
-                        message.Id,
-                        OpenCodeTranscriptSemanticRowKind.Ordinary,
-                        message)))
                     .Append(new OpenCodeTranscriptSemanticRow(
                         final.Id,
                         OpenCodeTranscriptSemanticRowKind.Final,
                         final))
+                    .Concat(laterNotices.Select(static message => new OpenCodeTranscriptSemanticRow(
+                        message.Id,
+                        OpenCodeTranscriptSemanticRowKind.Ordinary,
+                        message)))
                     .ToArray(),
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
@@ -530,7 +525,7 @@ public sealed partial class OpenCodeControlTests
 
             var hostMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == workingHostId);
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(hostMessage)), "Working");
-            Assert.Equal(children.Select(static child => child.Id), ReadProperty<IEnumerable<object>>(working, "Messages").Select(message => ReadProperty<string>(message, "Id")));
+            Assert.Equal(children.Append(continuation).Select(static child => child.Id), ReadProperty<IEnumerable<object>>(working, "Messages").Select(message => ReadProperty<string>(message, "Id")));
 
             await CloseWindowAndDrainAsync(window);
             await fakeSession.DisposeAsync();
@@ -786,6 +781,8 @@ public sealed partial class OpenCodeControlTests
                     Input = "{\"todos\":[{\"content\":\"Task should stay title-only\",\"status\":\"completed\"}]}",
                 }]),
             ];
+            fakeSession.SetSemanticRows(("msg-generic", OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                ("msg-task", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
             fakeSession.ChildTaskLifecycles =
             [
                 new OpenCodeChildTaskLifecycle(
@@ -1173,6 +1170,8 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-tools", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo", "todowrite", OpenCodeToolStatus.Running, "Update todos", null, null)]),
                 CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Continuing")]),
             ];
+            fakeSession.SetSemanticRows(("msg-tools", OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                ("msg-tail", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
             fakeSession.TodoItems = [new OpenCodeTodoItem("Implement transcript todos", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
             fakeSession.Capabilities = fakeSession.Capabilities with
             {
@@ -1451,6 +1450,8 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-task-one", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task-one", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", null)]),
                 CreateTestMessage("msg-task-two", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task-two", "task", OpenCodeToolStatus.Running, "Check tests", "test src", null)]),
             ];
+            fakeSession.SetSemanticRows(("msg-task-one", OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                ("msg-task-two", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
             fakeSession.ChildTaskLifecycles =
             [
                 CreateExactTaskLifecycle(
@@ -3846,7 +3847,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task TranscriptProjectionKeepsRuntimeTerminalErrorRowsVisibleOutsideWorkingSpan()
+    public async Task TranscriptProjectionPreservesSupersededRuntimeErrorInsideWorkingSpan()
     {
         await _session.Dispatch(async () =>
         {
@@ -3906,13 +3907,15 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(4, messages.Length);
-            Assert.Equal("msg-terminal-error", ReadProperty<string>(messages[2], "Id"));
-            Assert.Equal("PromptError", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
+            Assert.Equal(3, messages.Length);
+            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
             Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
-            Assert.DoesNotContain(ReadProperty<IEnumerable<object>>(working, "Messages"), message =>
+            var error = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"), message =>
                 string.Equals(ReadProperty<string>(message, "Id"), "msg-terminal-error", StringComparison.Ordinal));
+            Assert.Equal("PromptError", ReadEnumName(Assert.Single(ReadTranscriptBlocks(error)), "Kind"));
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
 
             var visibleText = window.GetVisualDescendants()
                 .OfType<TextBlock>()
@@ -4293,7 +4296,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task TranscriptRebuildsVisualRowsWhenSemanticKindChangesToWorking()
+    public async Task TranscriptRebuildsVisualRowsWhenRecordedCompletionPermitsWorking()
     {
         await _session.Dispatch(async () =>
         {
@@ -4329,6 +4332,8 @@ public sealed partial class OpenCodeControlTests
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.Copy),
             ];
+            fakeSession.SetSemanticRows(("msg-tool", OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                ("msg-final", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
@@ -4581,7 +4586,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task TranscriptDoesNotProjectWorkingRowWhenFinalOutputDuplicatesToolPreamble()
+    public async Task TranscriptDoesNotInferFinalFromRepeatedToolPreamble()
     {
         await _session.Dispatch(async () =>
         {
@@ -4594,6 +4599,8 @@ public sealed partial class OpenCodeControlTests
                 new OpenCodeMessage("msg-tool-result", OpenCodeMessageRole.Assistant, now.AddMinutes(-2), [new OpenCodeToolMessagePart("call-tool-result", "bash", OpenCodeToolStatus.Completed, "date", "done", null)], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-user", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-duplicate-preamble", OpenCodeMessageRole.Assistant, now.AddMinutes(-1), [new OpenCodeTextMessagePart("I'll exercise a few safe read-only workspace tools and report what they show.")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-user" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
             ];
+            fakeSession.SetSemanticRows(fakeSession.Messages.Select(message =>
+                (message.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, (string?)null)).ToArray());
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
@@ -4643,6 +4650,8 @@ public sealed partial class OpenCodeControlTests
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
             ];
+            fakeSession.SetSemanticRows(fakeSession.Messages.Select(message =>
+                (message.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, (string?)null)).ToArray());
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
@@ -5449,13 +5458,13 @@ public sealed partial class OpenCodeControlTests
             OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-working-context", "call-context"),
             OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-final-rendered", "call-final"),
             OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-selected-ordinary-rendered", "call-selected"),
-            OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(
-                OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("msg-selected-working-outer", "span-selected")),
             OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-selected-working", "call-selected-working"),
             OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-predecessor-rendered", "call-predecessor"),
         };
         var rejectedAliases = new[]
         {
+            OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(
+                OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("msg-selected-working-outer", "span-selected")),
             OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-ordinary-carrier", "call-ordinary"),
             OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-ordinary-associated", "call-associated"),
             OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-replay-carrier", "call-replay"),

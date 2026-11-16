@@ -163,7 +163,7 @@ public sealed partial class OpenCodeControlTests
             CreateTestMessage(nestedId, OpenCodeMessageRole.Assistant, [new OpenCodeReasoningMessagePart("**First updated**\n\nBody one changed")]),
             CreateTestMessage(nestedId, OpenCodeMessageRole.Assistant, [new OpenCodeReasoningMessagePart("**Second updated**\n\nBody two changed")]),
         };
-        var outerId = OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work-duplicates", OpenCodeTranscriptProjectionKeys.SpanPre);
+        var outerId = OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work-duplicates", "first-child");
         var initialOuter = CreateTestMessage(outerId, OpenCodeMessageRole.Assistant, [new OpenCodeWorkingSpanMessagePart(initialNested)]);
         var updatedOuter = CreateTestMessage(outerId, OpenCodeMessageRole.Assistant, [new OpenCodeWorkingSpanMessagePart(updatedNested)]);
         var options = CreateReasoningRenderOptions();

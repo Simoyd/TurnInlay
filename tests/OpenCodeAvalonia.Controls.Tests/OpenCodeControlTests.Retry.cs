@@ -200,7 +200,7 @@ public sealed partial class OpenCodeControlTests
     [Theory]
     [InlineData(360, false)]
     [InlineData(900, true)]
-    public async Task RetryAttemptsKeepNoticesOutsideWorkingAndOneWholeSourceCopy(int width, bool success)
+    public async Task SupersededRetryAttemptsRetainNoticesAndOneWholeSourceCopyInsideWorking(int width, bool success)
     {
         await _session.Dispatch(async () =>
         {
@@ -232,9 +232,14 @@ public sealed partial class OpenCodeControlTests
                 window.Show();
                 await WaitForLayoutAsync(4);
                 var messages = ReadViewModelMessages(control).ToArray();
-                Assert.Equal(4, messages.Length);
-                var first = messages[1];
-                var second = messages[2];
+                Assert.Equal(3, messages.Length);
+                var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
+                InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await WaitForLayoutAsync(2);
+                var attempts = ReadProperty<IEnumerable<object>>(working, "Messages").ToArray();
+                Assert.Equal(2, attempts.Length);
+                var first = attempts[0];
+                var second = attempts[1];
                 Assert.Equal("retry-source", ReadProperty<string>(first, "Id"));
                 Assert.NotEqual("retry-source", ReadProperty<string>(second, "Id"));
                 Assert.Contains("partial output", ReadProperty<string>(first, "PlainText"));
@@ -269,7 +274,7 @@ public sealed partial class OpenCodeControlTests
                 fake.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
                 await WaitForLayoutAsync(4);
                 Assert.True(composer.IsFocused);
-                Assert.Equal(ReadProperty<string>(second, "Id"), ReadProperty<string>(ReadViewModelMessages(control).ElementAt(2), "Id"));
+                Assert.NotNull(((OpenCodeControlViewModel)control.DataContext!).GetMessage(ReadProperty<string>(second, "Id")));
             }
             finally { window.Close(); await fake.DisposeAsync(); }
             return true;

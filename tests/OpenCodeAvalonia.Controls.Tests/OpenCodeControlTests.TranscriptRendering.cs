@@ -1102,14 +1102,6 @@ public sealed partial class OpenCodeControlTests
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage(
-                    "msg-second",
-                    OpenCodeMessageRole.Assistant,
-                    now.AddSeconds(1),
-                    [new OpenCodeTextMessagePart("Second answer")],
-                    new OpenCodeMessageMetadata(null, null),
-                    Array.Empty<OpenCodeDiagnosticItem>(),
-                    OpenCodeMessageActionAvailability.None),
-                new OpenCodeMessage(
                     "msg-footer",
                     OpenCodeMessageRole.Assistant,
                     now.AddSeconds(2),
@@ -1137,7 +1129,7 @@ public sealed partial class OpenCodeControlTests
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
             var firstBubble = FindTranscriptTextBubble(window, "First prompt");
-            var secondBubble = FindTranscriptTextBubble(window, "Second answer");
+            var secondBubble = FindTranscriptTextBubble(window, "Final answer");
             var footer = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai · gpt-5.5 · low");
             var nextBubble = FindTranscriptTextBubble(window, "Next prompt");
 

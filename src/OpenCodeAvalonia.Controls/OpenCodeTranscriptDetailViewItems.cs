@@ -201,11 +201,12 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
                 .Where(static row => row is not null)
                 .Select(static row => row!)
                 .Concat(range.Rows)
-                // The newest full summary stays top-level while its region is expanded.
-                .Where(row => !row.Message.Metadata.IsSummaryMessage
-                    || !baseline.CurrentRows.Any(current => current.Message.Id == row.Message.Id))
                 .ToArray();
             var source = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(semanticRows)
+                // Keep the compaction boundary during grouping, then omit the newest
+                // full summary because it remains top-level in the current transcript.
+                .Where(message => !message.Metadata.IsSummaryMessage
+                    || !baseline.CurrentRows.Any(current => current.Message.Id == message.Id))
                 .Select(static message => message with
                 {
                     AvailableActions = message.AvailableActions & ~OpenCodeMessageActionAvailability.Retry,

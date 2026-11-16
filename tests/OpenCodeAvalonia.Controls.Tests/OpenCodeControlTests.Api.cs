@@ -337,7 +337,7 @@ public sealed partial class OpenCodeControlTests
     [Fact]
     public void SyntheticTranscriptProjectionKeysPreserveGeneratedValues()
     {
-        Assert.StartsWith("oca-working:v2:", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", OpenCodeTranscriptProjectionKeys.SpanPre), StringComparison.Ordinal);
+        Assert.StartsWith("oca-working:v2:", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", "first-child"), StringComparison.Ordinal);
         Assert.StartsWith("oca-compacted:v2:", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work"), StringComparison.Ordinal);
         Assert.NotEqual(
             OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work:pre", "tail"),
