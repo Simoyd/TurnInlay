@@ -3342,6 +3342,8 @@ Safe paragraph.
 
             window.Show();
             await WaitForLayoutAsync(4);
+            await ((OpenCodeControlViewModel)control.DataContext!).DrainRenderOperationsAsync();
+            await WaitForLayoutAsync(2);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);

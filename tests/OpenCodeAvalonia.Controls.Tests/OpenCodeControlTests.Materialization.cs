@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
+using Avalonia.Controls.Documents;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections;
 using System.Runtime.CompilerServices;
@@ -10,6 +12,30 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed partial class OpenCodeControlTests
 {
+    [Fact]
+    public async Task TranscriptDecorationsAreNotSharedBetweenControlOwners()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var island = Assert.Single(OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(
+                OpenCodeMarkdownRenderer.Render("[link](https://example.test) ~~removed~~").Bind("fixture")));
+            var first = new SelectableRichProseText { Blocks = island.RichProseBlocks };
+            var second = new SelectableRichProseText { Blocks = island.RichProseBlocks };
+            var firstDecorations = first.Inlines!.OfType<Run>().SelectMany(run => run.TextDecorations ?? []).ToArray();
+            var secondDecorations = second.Inlines!.OfType<Run>().SelectMany(run => run.TextDecorations ?? []).ToArray();
+            Assert.Equal(2, firstDecorations.Length);
+            Assert.Equal(firstDecorations.Select(item => item.Location), secondDecorations.Select(item => item.Location));
+            Assert.All(firstDecorations, decoration => Assert.DoesNotContain(secondDecorations, other => ReferenceEquals(decoration, other)));
+            var firstControl = new OpenCodeControl();
+            var secondControl = new OpenCodeControl();
+            var firstLabel = Assert.IsType<TextBlock>(firstControl.FindControl<Button>("ClearSessionErrorButton")!.Content);
+            var secondLabel = Assert.IsType<TextBlock>(secondControl.FindControl<Button>("ClearSessionErrorButton")!.Content);
+            Assert.NotSame(firstLabel.TextDecorations![0], secondLabel.TextDecorations![0]);
+            await firstControl.ResetAsync(); await secondControl.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task CollapsedWorkingDoesNotMaterializeChildrenOrRequestMarkdown()
     {
@@ -44,11 +70,17 @@ public sealed partial class OpenCodeControlTests
                 await WaitForLayoutAsync(2);
                 Assert.Equal(20, working.Messages.Count);
                 Assert.Equal(20, parses);
+                var retired = CaptureWorkingChildReferences(working, window);
                 toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitForLayoutAsync(3);
                 Assert.Empty(working.Messages);
                 Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), item =>
                     item.DataContext is OpenCodeMessageViewItem message && message.Id.StartsWith("hidden-", StringComparison.Ordinal));
+                PublishHeadlessInputState();
+                await WaitForLayoutAsync(2);
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                Assert.All(retired, reference => Assert.False(reference.IsAlive));
+                GC.KeepAlive(control);
             }
             finally { window.Close(); await control.ResetAsync(); await session.DisposeAsync(); }
             return true;
@@ -86,9 +118,10 @@ public sealed partial class OpenCodeControlTests
                     Assert.Equal(1, parses);
                     Assert.Single(ReadNonPublicField<IDictionary>(vm, "_markdownRenderCache"));
                 }
-                await control.ResetAsync(); await WaitForInitialTranscriptFollowAsync();
+                await WaitForInitialTranscriptFollowAsync();
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
                 Assert.All(retired, reference => Assert.False(reference.IsAlive));
+                await control.ResetAsync();
                 Assert.Empty(ReadNonPublicField<IDictionary>(vm, "_markdownRenderCache"));
                 Assert.Empty(ReadNonPublicField<IDictionary>(vm, "_messageRenderCache"));
                 Assert.Empty(ReadNonPublicField<IDictionary>(vm, "_messagesById"));
@@ -102,6 +135,11 @@ public sealed partial class OpenCodeControlTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference CaptureMaterializedText(Window window) =>
         new(window.GetVisualDescendants().OfType<SelectableTextBlock>().First(block => block.IsEffectivelyVisible));
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference[] CaptureWorkingChildReferences(OpenCodeWorkingSpanViewItem working, Window window) =>
+        [new(working.Messages[0]), new(window.GetVisualDescendants().OfType<Grid>().First(grid =>
+            grid.Name == "TranscriptMessageGroup" && grid.DataContext is OpenCodeMessageViewItem { Id: "hidden-0" }))];
 
     [Fact]
     public async Task DeferredTemplateReleasesItsBodyAndHasNoSourceSubscriptionAfterCollapse()
@@ -175,4 +213,118 @@ public sealed partial class OpenCodeControlTests
             return true;
         }, CancellationToken.None);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SuspendAfterParsingBeforePublicationReconstructsExactContent(bool nested)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateRich();
+            session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
+            var prompt = WorkingRow("prompt", OpenCodeMessageRole.User);
+            var markdown = WorkingRow("markdown", kind: OpenCodeTranscriptSemanticRowKind.Working);
+            markdown = markdown with { Message = markdown.Message with { Parts = [new OpenCodeTextMessagePart("# Exact content", OpenCodeTextFormat.Markdown)] } };
+            var final = WorkingRow("final", kind: OpenCodeTranscriptSemanticRowKind.Final);
+            session.Messages = nested ? [prompt.Message, markdown.Message, final.Message] : [markdown.Message];
+            session.TranscriptBaseline = new([]) { CurrentRows = nested ? [prompt, markdown, final] : [markdown] };
+            var vm = new OpenCodeControlViewModel();
+            await using var oldLifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.CurrentDispatcher);
+            await using var freshLifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.CurrentDispatcher);
+            var first = new TaskCompletionSource<OpenCodeStreamingMarkdownRenderAvailableEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            vm.StreamingMarkdownRenderAvailable += (_, args) =>
+            {
+                if (!first.Task.IsCompleted) first.SetResult(args); // Hold publication, not parsing.
+                else { args.Complete(vm.ApplyStreamingMarkdownRenderAvailable(args)); second.TrySetResult(); }
+            };
+            void Sync(OpenCodeControlPresentationLifetime lifetime) => vm.SyncFromSession(session, OpenCodeControlSyncScope.All,
+                true, lifetime, [], OpenCodeFeatureToggles.Default, false, true, true, false, null);
+            try
+            {
+                Sync(oldLifetime);
+                if (nested)
+                {
+                    vm.SetTranscriptDetailExpansion(vm.Messages[1].Blocks.Single().Working!, true);
+                    _ = vm.GetMessage("markdown");
+                }
+                var held = await first.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                await vm.DrainRenderOperationsAsync();
+                Assert.Empty(vm.GetMessage("markdown")!.TextBlocks);
+                await oldLifetime.RetireAsync();
+                await vm.SuspendRenderOperationsAsync();
+                held.Complete(false);
+                Sync(freshLifetime);
+                if (nested) _ = vm.GetMessage("markdown");
+                await second.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                Assert.Equal("Exact content", Assert.Single(vm.GetMessage("markdown")!.TextBlocks).Text);
+            }
+            finally { await vm.DetachAndRetireAllRenderStatesAsync(); await session.DisposeAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HiddenSourceRetirementReleasesCachedWorkingBodyWithoutReset()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateRich();
+            var control = new OpenCodeControl { Session = session };
+            var window = new Window { Width = 760, Height = 700, Content = control };
+            try
+            {
+                window.Show(); await WaitForLayoutAsync(3);
+                var retired = await PopulateHideAndRemoveWorkingAsync(session, control);
+                PublishHeadlessInputState();
+                await WaitForLayoutAsync(2);
+                var vm = (OpenCodeControlViewModel)control.DataContext!;
+                Assert.Empty(ReadNonPublicField<IDictionary>(vm, "_messageRenderCache"));
+                Assert.Empty(ReadNonPublicField<IDictionary>(vm, "_messageRenderCacheNodes"));
+                Assert.Empty(ReadNonPublicField<IEnumerable>(vm, "_messageRenderCacheLru"));
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                Assert.All(retired, reference => Assert.False(reference.IsAlive));
+                GC.KeepAlive(control); GC.KeepAlive(session);
+            }
+            finally { window.Close(); await control.ResetAsync(); await session.DisposeAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static async Task<WeakReference[]> PopulateHideAndRemoveWorkingAsync(FakeSession session, OpenCodeControl control)
+    {
+        var source = PopulateWorkingRetirementFixture(session);
+        session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        await WaitForLayoutAsync(3);
+        var group = CaptureClosedWorkingReference((OpenCodeControlViewModel)control.DataContext!);
+        control.IsVisible = false;
+        await control.DrainPresentationAsync();
+        session.Messages = [];
+        session.TranscriptBaseline = OpenCodeTranscriptBaseline.Empty;
+        session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        control.IsVisible = true;
+        await WaitForLayoutAsync(4);
+        return [source, group];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference PopulateWorkingRetirementFixture(FakeSession session)
+    {
+        var prompt = WorkingRow("retired-prompt", OpenCodeMessageRole.User);
+        var work = WorkingRow("retired-work", kind: OpenCodeTranscriptSemanticRowKind.Working);
+        var final = WorkingRow("retired-final", kind: OpenCodeTranscriptSemanticRowKind.Final);
+        session.Messages = [prompt.Message, work.Message, final.Message];
+        session.TranscriptBaseline = new([]) { CurrentRows = [prompt, work, final] };
+        return new(work.Message);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference CaptureClosedWorkingReference(OpenCodeControlViewModel vm)
+    {
+        var working = vm.Messages[1].Blocks.Single().Working!;
+        Assert.Empty(working.Messages);
+        return new(working);
+    }
+
 }

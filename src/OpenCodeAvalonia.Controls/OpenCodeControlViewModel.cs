@@ -1774,10 +1774,14 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private IReadOnlySet<string> ReconcileMaterializedPresentationOwners(IOpenCodeSession session, IReadOnlyList<OpenCodeMessage> projected)
     {
         var currentOwners = GetProjectionPresentationOwnerIds(session, projected);
-        var retired = _renderSourceOwners.Where(owner => !currentOwners.Contains(owner)).ToArray();
+        // Render-cache keys include synthetic Working/compaction containers, unlike
+        // persisted source-owner keys. Retirement cannot depend on mounted rows:
+        // hide has already cleared that map before a source can be removed.
+        var renderOwners = currentOwners.Concat(projected.Select(message => message.Id)).ToHashSet(StringComparer.Ordinal);
+        var retired = _renderSourceOwners.Where(owner => !renderOwners.Contains(owner)).ToArray();
         if (retired.Length > 0) _ = RetireMessageRenderStatesAsync(retired);
         _renderSourceOwners.Clear();
-        _renderSourceOwners.UnionWith(currentOwners);
+        _renderSourceOwners.UnionWith(renderOwners);
 
         PruneMaterializedPresentationOwnerState(owner => !currentOwners.Contains(owner));
 
@@ -1984,7 +1988,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 // A top-level container can disappear while its exact source is now
                 // nested in Working/history. Keep that source's in-flight parser alive.
                 RemoveMessageRenderCacheEntry(staleId);
-                if (_messageRenderCacheNodes.Remove(staleId, out var node)) _messageRenderCacheLru.Remove(node);
             }
             else _ = RetireMessageRenderStatesAsync([staleId]);
             _messagesById.Remove(staleId);

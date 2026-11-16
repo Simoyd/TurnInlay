@@ -110,7 +110,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
     internal IReadOnlySet<string> PendingMessageIds()
     {
         lock (_gate)
-            return _slots.Where(pair => pair.Value.IsInFlight || HasUnrenderedLatest(pair.Value))
+            return _slots.Where(pair => pair.Value.IsInFlight || HasUnrenderedLatest(pair.Value) || HasPendingPublication(pair.Value))
                 .Select(pair => pair.Key.MessageId).ToHashSet(StringComparer.Ordinal);
     }
 

@@ -7,7 +7,7 @@ Implementation **in progress**. User authorized the [design](../../plans/2026-11
 - Retained task: `ai/transcript-materialization`, `$HOME/source/repos/worktrees/OpenCodeAvalonia-transcript-materialization`.
 - Base: `05c962a669a46bd55628080b6bfcf9643faae34e`; upstream unchanged `1102e0fbb1f8a3fd6b69152f7d93ee23c45b49ea`.
 - Preflight: parent tracked tree and submodule clean; inherited untracked design is task-owned and will be included in handoff.
-- Current action: integrated build/fast/slow UI and visual proof passed; preserve candidate and obtain a scoped independent lifetime review, then reconcile findings and guarded-clean the terminal worker.
+- Current action: both review findings repaired and new regressions passed; final cumulative proof passed. Preserve correction commit, obtain targeted verification, then guarded-clean the terminal worker.
 - Host writer `review-954a93790d7d` is terminal: commit `f321668a8bc4b71a1f34ff7821b30edecdb24a02`, exclusive `ai/materialization-host` at `$HOME/source/repos/worktrees/OpenCodeAvalonia-materialization-host`. Owns only SampleHost/matching tests, unchanged public Controls API. Primary must integrate and guarded-clean its allocation before handoff. Host 391/391 passed; worker full-suite Controls failures were not acceptance.
 
 ## Progress
@@ -34,7 +34,7 @@ Implementation **in progress**. User authorized the [design](../../plans/2026-11
 
 ## Decisions for Review
 
-D1–D4 from the design are adopted **in use, validation incomplete**. Preserve original cache budgets. Temporary hiding retains only budgeted render/parse entries, not a second unlimited hidden view-model map. New template adapter has no subscriptions; inherited message scope replaces template-boundary-dependent ancestor lookup. No publication or protected-root integration requested.
+D1–D4 from the design are **used**. Preserve original cache budgets. Temporary hiding retains only budgeted render/parse entries, not a second unlimited hidden view-model map. New template adapter has no subscriptions; inherited message scope replaces template-boundary-dependent ancestor lookup. **D5 — used:** render-key and LRU retirement have one owner; completed-but-unpublished parses invalidate incomplete presentation on suspend; text decorations are dispatcher-local, not shared mutable framework singletons. These close observed lifetime/cross-thread defects without broader architecture. No publication or protected-root integration requested.
 
 ## Attempts / evidence
 
@@ -62,4 +62,16 @@ Deferred templates use an inherited message scope for owner-dependent binding, n
 
 ## Validation / blockers
 
-Integrated build/fast/matching slow UI and captures: **passed** as recorded above. Independent lifetime review: **not run** yet. Full all-slow, Windows/manual, desktop memory/latency measurement and real-provider execution: **not run**; no such claims. Blockers: none currently. Human Decisions: none.
+Final build **passed**, zero warnings/errors; canonical fast **passed**, 2,505/four existing Windows skips; matching slow UI **passed** 21/21. Logs: `accepted-{build,fast,slow-ui}.log`. Independent initial review **failed**, repaired with targeted verification pending. Full all-slow, Windows/manual, desktop memory/latency measurement and real-provider execution: **not run**; no such claims. Blockers: none currently. Human Decisions: none.
+
+## Independent lifetime review / finishing
+
+`review-2ee575fab642` reviewed exact `207f17f956f534762d7be2df2fad83e99ad26369`, tree `82a52e867ab156f05aeada59f6e749e7cf8a8905`, with source frozen. Result **failed** for two accepted local findings: (1) suspension's pending classification misses parsed-but-unpublished results, allowing an incomplete cache entry to survive; (2) synthetic Working cache keys are absent from source retirement after hidden maps clear, and entry removal can leave LRU nodes. Both are repairable within the existing mechanisms. Reviewer found no other material issue in its scoped template/binding/selected-history/host closure review. Existing visual GC assertion ran after reset; new proof must also assert collection during continued warm operation. No human decision or architecture expansion needed.
+
+Finishing correction: parsed-but-unpublished slots now count as pending; source retirement includes synthetic render-cache keys independently of mounted-row maps; cache-entry removal owns LRU-node removal centrally. New top-level/nested withheld-publication regressions failed before the correction and passed afterward. Warm visual collection now runs **before reset**, and actual bound Working child view/visual collection after collapse also passed.
+
+The new hidden-source GC check initially still observed live weak targets despite empty entries/nodes. Read-only consultation `review-461b363ccf3a` identified a concrete headless fixture boundary: Avalonia's renderer retains detached visuals in its dirty set until composition publication, while layout barriers alone do not tick that timer. The test now uses existing `PublishHeadlessInputState()` plus a layout barrier before GC, keeping the control/session alive without reset. All five targeted cases **passed** (`review-regressions-rendered.log`); no product delay/GC workaround was added. Temporary bounded reflection diagnostics were inconclusive and removed. Earlier failures are preserved in `review-regressions-{before,after,final}.log`, `hidden-retirement-diagnostic.log`, `retention-path.log`. Cross-layer lifetime selection **passed** 13 cases and current-source slow UI reproof **passed** 21/21. Final cumulative build/fast and targeted independent verification remain pending; no worker cleanup yet.
+
+### Final finishing — 2026-11-16
+
+Final build passed, but canonical fast failed 43 cases, predominantly cross-dispatcher access to shared Avalonia `TextDecorations` objects, plus a bound-body GC test needing the same composition barrier and an asynchronous code-token fixture. All 49 exact cases passed after those two fixture barriers, but the next full run reproduced 44 cross-dispatcher failures. The shared-decoration mechanism is repaired directly: rich text creates per-owner decorations and the Clear label declares its own collection instead of using the framework static converter. Avalonia 12.0.1's static decoration factory creates mutable dispatcher-owned TextDecoration instances; this preserves identical Location/default styling without a timer, retry or isolation override. The 51 exact cases, including a new distinct-decoration-identity regression, **passed**, followed by final build/fast/slow UI proof above. Logs preserve the original failures: `final-fast.log`, `final-failure-{exact,all-exact,all-repaired}.log`, `final-fast-recheck.log`; final exact result: `decoration-exact.log`.

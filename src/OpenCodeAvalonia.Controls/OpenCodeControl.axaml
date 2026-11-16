@@ -934,7 +934,11 @@
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
                     <SelectableTextBlock x:Name="SessionErrorText" FontSize="12" Foreground="{DynamicResource OpenCodeControlErrorTextBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" automation:AutomationProperties.Name="{Binding ErrorText}" />
                     <Button x:Name="ClearSessionErrorButton" Grid.Column="1" Classes="ocaChrome ghost composerSecondaryAction sessionErrorClear" VerticalAlignment="Bottom" Click="OnClearSessionErrorClick" ToolTip.Tip="Clear this message without changing the session or retrying the action." automation:AutomationProperties.Name="Clear session error" automation:AutomationProperties.HelpText="Dismisses this message only. The session state and unsent draft are preserved.">
-                      <TextBlock Text="Clear" TextDecorations="Underline" />
+                      <TextBlock Text="Clear">
+                        <TextBlock.TextDecorations>
+                          <TextDecorationCollection><TextDecoration Location="Underline" /></TextDecorationCollection>
+                        </TextBlock.TextDecorations>
+                      </TextBlock>
                     </Button>
                   </Grid>
                 </StackPanel>

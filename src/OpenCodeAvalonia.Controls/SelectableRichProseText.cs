@@ -843,23 +843,22 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
     {
         TextDecorationCollection? decorations = null;
 
-        void Add(TextDecorationCollection source)
+        void Add(TextDecorationLocation location)
         {
             decorations ??= new TextDecorationCollection();
-            foreach (var decoration in source)
-            {
-                decorations.Add(decoration);
-            }
+            // TextDecoration is dispatcher-owned. Framework static decorations
+            // can belong to an earlier application/dispatcher; own ours locally.
+            decorations.Add(new TextDecoration { Location = location });
         }
 
         if (style.HasFlag(OpenCodeRichTextSpanStyle.Link))
         {
-            Add(Avalonia.Media.TextDecorations.Underline);
+            Add(TextDecorationLocation.Underline);
         }
 
         if (style.HasFlag(OpenCodeRichTextSpanStyle.Strikethrough))
         {
-            Add(Avalonia.Media.TextDecorations.Strikethrough);
+            Add(TextDecorationLocation.Strikethrough);
         }
 
         return decorations;

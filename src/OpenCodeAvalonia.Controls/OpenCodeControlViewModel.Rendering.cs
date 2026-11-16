@@ -199,10 +199,6 @@ internal sealed partial class OpenCodeControlViewModel
         var owner = Messages.First(root => ReferenceEquals(root, message)
             || EnumeratePresentedMessages(root.Blocks.SelectMany(EnumerateNestedMessages)).Contains(message));
         RemoveMessageRenderCacheEntry(owner.Id);
-        if (_messageRenderCacheNodes.Remove(owner.Id, out var node))
-        {
-            _messageRenderCacheLru.Remove(node);
-        }
 
         message.ApplyMarkdown(args.BlockOrdinal, args.Result);
         return true;
@@ -237,8 +233,6 @@ internal sealed partial class OpenCodeControlViewModel
                && _messageRenderCacheLru.First is not null)
         {
             var evictedId = _messageRenderCacheLru.First.Value;
-            _messageRenderCacheLru.RemoveFirst();
-            _messageRenderCacheNodes.Remove(evictedId);
             RemoveMessageRenderCacheEntry(evictedId);
         }
     }
@@ -278,10 +272,6 @@ internal sealed partial class OpenCodeControlViewModel
         foreach (var messageId in retired)
         {
             RemoveMessageRenderCacheEntry(messageId);
-            if (_messageRenderCacheNodes.Remove(messageId, out var node))
-            {
-                _messageRenderCacheLru.Remove(node);
-            }
 
             drains.Add(_streamingMarkdownRenderCoordinator.RemoveAsync(messageId));
         }
@@ -342,6 +332,7 @@ internal sealed partial class OpenCodeControlViewModel
 
     private void RemoveMessageRenderCacheEntry(string messageId)
     {
+        if (_messageRenderCacheNodes.Remove(messageId, out var node)) _messageRenderCacheLru.Remove(node);
         if (_messageRenderCache.Remove(messageId, out var entry))
         {
             _messageRenderCacheEstimatedBytes -= entry.EstimatedBytes;
