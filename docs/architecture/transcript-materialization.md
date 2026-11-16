@@ -1,14 +1,14 @@
 # Transcript materialization implementation record
 
-## Current checkpoint — 2026-11-15
+## Current checkpoint — 2026-11-16
 
-Implementation and bounded local acceptance **complete** at product candidate `26c3194df`; terminal-worker cleanup is the remaining operational step. User authorized the [design](../../plans/2026-11-15-transcript-materialization-plan.md), with special care for memory/subscription leaks and durable progress recording. Design remains evidence; this document records actual outcomes, not a replacement plan.
+Implementation, bounded local acceptance and terminal-worker consolidation/cleanup are **complete**. Product candidate: `26c3194df`. User authorized the [design](../../plans/2026-11-15-transcript-materialization-plan.md), with special care for memory/subscription leaks and durable progress recording. Design remains evidence; this document records actual outcomes, not a replacement plan.
 
 - Retained task: `ai/transcript-materialization`, `$HOME/source/repos/worktrees/OpenCodeAvalonia-transcript-materialization`.
 - Base: `05c962a669a46bd55628080b6bfcf9643faae34e`; upstream unchanged `1102e0fbb1f8a3fd6b69152f7d93ee23c45b49ea`.
-- Preflight: parent tracked tree and submodule clean; inherited untracked design is task-owned and will be included in handoff.
-- Current action: both review findings repaired, final cumulative proof passed and targeted verification clean; guarded-clean the terminal worker before handoff.
-- Host writer `review-954a93790d7d` is terminal: commit `f321668a8bc4b71a1f34ff7821b30edecdb24a02`, exclusive `ai/materialization-host` at `$HOME/source/repos/worktrees/OpenCodeAvalonia-materialization-host`. Owns only SampleHost/matching tests, unchanged public Controls API. Primary must integrate and guarded-clean its allocation before handoff. Host 391/391 passed; worker full-suite Controls failures were not acceptance.
+- Preflight: parent tracked tree and submodule were clean; inherited task-owned design is preserved in `de743d603` as design evidence, not an active execution ledger.
+- Current action: local handoff; no required implementation/proof remains in the bounded Linux/headless scope. Windows/manual confirmation is separately unclaimed.
+- Host writer `review-954a93790d7d` completed commit `f321668a8bc4b71a1f34ff7821b30edecdb24a02`. Ordered merge `207f17f95` preserves it after Controls `de743d603`. After integrated proof and exact parent/upstream containment checks, guarded `--into-task` cleanup removed only `ai/materialization-host` and its worktree, validated/deleted 42 generated owners and rescanned with zero unknowns. Retained task and protected-root submodule registration/alignment remain valid; `dev_local` and Internet remotes were not advanced. Host 391/391 passed; worker full-suite Controls failures were not acceptance. Worker logs were disposable; source/tests, failure summary and integrated proof remain retained here.
 
 ## Progress
 
@@ -19,7 +19,7 @@ Implementation and bounded local acceptance **complete** at product candidate `2
 | Temporary suspension versus final retirement | implemented | Preserve budgeted accepted data; coordinator reports pending owners; clear bound rows/maps on hide; selected source IDs retire nested parse-cache owners |
 | Keyed transcript and stack-slot reconciliation | integrated | Transcript uses insert/remove/move; worker change preserves mounted siblings and releases outgoing slots/placeholders |
 | Memory/subscription proof and lifetime review | passed for bounded scope | GC/cache/subscription and withheld-publication checks passed; targeted verification clean |
-| Final tests/docs/local commit | passed | Product candidate `26c3194df`, final proof below; worker cleanup pending |
+| Final tests/docs/local commit | passed | Product candidate `26c3194df`, final proof below; terminal worker cleaned |
 
 ## Memory/lifetime checklist
 
