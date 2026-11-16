@@ -721,11 +721,6 @@ public partial class OpenCodeControl
                 changeKind: null,
                 startedDispatcherQueue: null,
                 messageCount: _activeSession?.Messages.Count);
-            if (transcriptPresentationApplied)
-            {
-                RecordControlPresentationDiagnosticEvent("sync-applied", scope);
-                QueueRenderPriorityPresentationDiagnostic(scope, presentationLifetime!);
-            }
         }
         finally
         {

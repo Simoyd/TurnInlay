@@ -167,6 +167,7 @@ public sealed partial class ZellijSampleHostTests
                 source.Control.Session = session;
                 await WaitForRenderHydrationAsync(window);
                 await WaitUntilAsync(() => source.Control.SessionBoundTasks.Count == 1);
+                await WaitForPreparedTranscriptAsync(source.Control);
                 Button ActivityButton() => source.Control.FindControl<ItemsControl>("BackgroundActivityItems")!.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.CommandParameter is OpenCodeSessionReference);
                 Assert.Equal(paneCount, window.ActiveTab.Panes.Count); // Activity does not auto-open a pane.
                 ActivityButton().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -194,8 +195,10 @@ public sealed partial class ZellijSampleHostTests
                     [new OpenCodeTextMessagePart("Complete result") { IsSynthetic = true }], new(null, null) { BackgroundResult = new(OpenCodeBackgroundActivityKind.Subagent, "Review", OpenCodeBackgroundOutcome.Completed, child) }, [], OpenCodeMessageActionAvailability.Copy));
                 session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
                 await WaitForRenderHydrationAsync(window);
+                await WaitForPreparedTranscriptAsync(source.Control);
                 source.Control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitForRenderHydrationAsync(window);
+                await WaitForPreparedTranscriptAsync(source.Control);
                 var resultButton = source.Control.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Equals(b.Content, "Open child session"));
                 resultButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(paneCount + 1, window.ActiveTab.Panes.Count);

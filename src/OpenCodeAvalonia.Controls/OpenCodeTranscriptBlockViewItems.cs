@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using OpenCodeAvalonia.Core;
 namespace OpenCodeAvalonia.Controls;
 internal enum OpenCodeTranscriptBlockKind
@@ -35,13 +36,14 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         bool allowsGranularActions = true,
         bool isPassiveContinuation = false,
         string? noticeTitle = null,
-        bool usesMarkdown = false)
+        bool usesMarkdown = false,
+        IReadOnlyList<OpenCodeTextBlockViewItem>? renderedTextBlocks = null)
     {
         Key = key;
         MessageId = messageId;
         Kind = kind;
         TextBlocks = textBlocks;
-        RenderedTextBlocks = OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(textBlocks);
+        RenderedTextBlocks = renderedTextBlocks ?? OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(textBlocks);
         TextForCopy = textForCopy;
         Working = working;
         CompactionSummary = compactionSummary;
@@ -61,7 +63,16 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public string MessageId { get; }
     public OpenCodeTranscriptBlockKind Kind { get; }
     public IReadOnlyList<OpenCodeTextBlockViewItem> TextBlocks { get; }
-    public IReadOnlyList<OpenCodeTextBlockViewItem> RenderedTextBlocks { get; }
+    public IReadOnlyList<OpenCodeTextBlockViewItem> RenderedTextBlocks { get; private set; }
+    // Called before binding a new adapter. Its selectable islands are admitted one
+    // at a time by the owning presentation operation, not a synchronous Items reset.
+    internal (ObservableCollection<OpenCodeTextBlockViewItem> Target, IReadOnlyList<OpenCodeTextBlockViewItem> Content) StageText()
+    {
+        var content = RenderedTextBlocks;
+        var target = new ObservableCollection<OpenCodeTextBlockViewItem>();
+        RenderedTextBlocks = target;
+        return (target, content);
+    }
     public string? TextForCopy { get; }
     public OpenCodeWorkingSpanViewItem? Working { get; }
     public OpenCodeCompactionSummaryViewItem? CompactionSummary { get; }
@@ -99,7 +110,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         {
             return this;
         }
-        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, Tool, Compaction, ChildSession, File, true, AllowsGranularActions, IsPassiveContinuation, NoticeTitle, UsesMarkdown);
+        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, Tool, Compaction, ChildSession, File, true, AllowsGranularActions, IsPassiveContinuation, NoticeTitle, UsesMarkdown, RenderedTextBlocks);
     }
     internal OpenCodeTranscriptBlockViewItem WithTextBlocks(IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks) =>
         new(Key, MessageId, Kind, textBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext,
@@ -117,9 +128,9 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     {
         return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateGeneratedContextBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.GeneratedContext, Array.Empty<OpenCodeTextBlockViewItem>(), generatedContext.FullText, null, null, generatedContext, null, null, null, null, null, false);
     }
-    public static OpenCodeTranscriptBlockViewItem CreateText(string messageId, int ordinal, IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks, string text, bool allowsGranularActions = true, bool usesMarkdown = false)
+    public static OpenCodeTranscriptBlockViewItem CreateText(string messageId, int ordinal, IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks, string text, bool allowsGranularActions = true, bool usesMarkdown = false, IReadOnlyList<OpenCodeTextBlockViewItem>? renderedTextBlocks = null)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.Text, textBlocks, text, null, null, null, null, null, null, null, null, false, allowsGranularActions, usesMarkdown: usesMarkdown);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.Text, textBlocks, text, null, null, null, null, null, null, null, null, false, allowsGranularActions, usesMarkdown: usesMarkdown, renderedTextBlocks: renderedTextBlocks);
     }
     public static OpenCodeTranscriptBlockViewItem CreateReasoning(string messageId, int ordinal, OpenCodeReasoningViewItem reasoning)
     {

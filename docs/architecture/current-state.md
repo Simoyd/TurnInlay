@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-11-15
+Last updated: 2026-11-16
 
 This is a contributor mechanism dashboard, not public product-readiness evidence. Source presence and passing tests do not establish security, usability, platform support or release fitness. See [alpha status](../reference/alpha-status-and-known-limitations.md).
 
@@ -20,6 +20,8 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 - User-facing contracts and the [phase-one decision](../decisions/2026-11-05-tui-parity-phase-one.md) describe the accepted local behavior. The following mechanism/proof sections retain the **accepted pre-phase-one baseline**; old source pins, artifact hashes, session-local approval wording and counts are historical, not current phase-one semantics or proof.
 
 ## Product And Workflow
+
+- Transcript preparation follow-up has **completed local QA; primary acceptance pending**. Coherent Core/Runtime capture feeds shared background current/Working/history preparation, explicit demand, budgeted data retention and pane-local loading. QA repairs pending/generation races, historical actions/decorations, duplicate live ownership and first-exposure viewport correction against partial geometry. Headless proof covers current/Working/history first exposure, Input between rows and rich-text islands, continuous plain/Markdown producers, local A→B/collapse, actual-width warm anchors and bounded cache/GC release. Final build passed with zero warnings/errors; canonical fast passed 2,520/four existing Windows skips; exact failures passed 222; affected slow/current-RID native passed 91 and canonical all-slow passed 98. All 16 captures were inspected. [The follow-up record](transcript-materialization.md#transcript-preparation-follow-up--2026-11-16) owns failures, handoff/proof details and operator-owned Windows/manual limitations. Prior materialization acceptance below does not accept this candidate.
 
 - Transcript materialization now defers closed Working children and heavy detail/Markdown templates, reuses bounded accepted data on tab return, and reconciles changed rows without full transcript reset. Stack selection preserves unchanged visible panes and releases outgoing slots/placeholders. Final build/fast (2,505/four existing Windows skips), 21 slow UI cases and targeted memory/subscription checks passed; 14 captures were inspected. Two independent lifetime findings were repaired and targeted verification is clean at `26c3194df`. The [implementation record](transcript-materialization.md) preserves failures, exact proof and Windows/manual limitations; universal leak-free and desktop latency claims are not made.
 

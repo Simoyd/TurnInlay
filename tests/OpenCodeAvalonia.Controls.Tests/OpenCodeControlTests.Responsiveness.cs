@@ -32,6 +32,8 @@ public sealed partial class OpenCodeControlTests
                 Sync(true);
                 var call = await renderer.WaitForStartAsync(source);
                 Sync(false);
+                await WaitUntilAsync(() => viewModel.GetMessage("multiline")?.TextBlocks.Any(block => block.Text == source) == true,
+                    TimeSpan.FromSeconds(2));
                 Assert.Equal(source, Assert.Single(viewModel.Messages[0].TextBlocks).Text);
                 call.Complete();
                 await renderer.WaitForActiveRenderCountAsync(0);
@@ -86,7 +88,8 @@ public sealed partial class OpenCodeControlTests
                 else
                 {
                     var group = viewModel.Messages.SelectMany(message => message.Blocks).Single(block => block.IsWorking).Working!;
-                    group.RestoreExpansionState(true, true);
+                    viewModel.SetTranscriptDetailExpansion(group, true);
+                    await WaitForTranscriptAsync(control);
                     var nested = viewModel.GetMessage("intermediate")!;
                     Assert.Equal("Intermediate body", Assert.Single(nested.TextBlocks).Text);
                     Assert.Equal(1, renderer.StartCount);
@@ -119,6 +122,8 @@ public sealed partial class OpenCodeControlTests
             session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
             session.Messages = [CreateTestMessage("markdown", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart(source, OpenCodeTextFormat.Markdown)])];
             var control = new OpenCodeControl(Render) { Session = session };
+            var errors = new List<string>();
+            control.ErrorRaised += (_, args) => errors.Add(args.Message);
             await using var mount = MountControlForPresentation(control, session);
             try
             {
@@ -130,7 +135,7 @@ public sealed partial class OpenCodeControlTests
                     session.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
                 }
                 else control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowMarkdown = false };
-                await WaitUntilAsync(() => viewModel.GetMessage("markdown")!.TextBlocks.Any(block => block.Text == source), TimeSpan.FromSeconds(2));
+                await WaitUntilAsync(() => viewModel.GetMessage("markdown")?.TextBlocks.Any(block => block.Text == source) == true, TimeSpan.FromSeconds(2));
                 call.Complete();
                 await renderer.WaitForActiveRenderCountAsync(0);
                 await viewModel.DrainRenderOperationsAsync();
@@ -146,7 +151,9 @@ public sealed partial class OpenCodeControlTests
                     session.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
                 }
                 else control.FeatureToggles = OpenCodeFeatureToggles.Default;
-                await WaitUntilAsync(() => viewModel.GetMessage("markdown")!.TextBlocks.SelectMany(block => block.Links).Any(), TimeSpan.FromSeconds(2));
+                await WaitForTranscriptAsync(control);
+                Assert.True(viewModel.GetMessage("markdown")?.TextBlocks.SelectMany(block => block.Links).Any() == true,
+                    $"Calls={parses}; preparing={viewModel.IsTranscriptPreparing}; rowPreparing={viewModel.GetMessage("markdown")?.IsPresentationPreparing}; errors={string.Join("; ", errors)}");
             }
             finally { await renderer.ReleaseAllAndDrainAsync(); }
             return true;
@@ -257,28 +264,40 @@ public sealed partial class OpenCodeControlTests
             var renderer = new ControlledControlMarkdownRenderer();
             var session = FakeSession.CreateReady();
             session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
-            session.Messages = [
-                CreateTestMessage("prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Hello")]),
-                CreateTestMessage("cold", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("# Cold body", OpenCodeTextFormat.Markdown)]),
-            ];
-            if (nested) session.SetSemanticRows(("cold", OpenCodeTranscriptSemanticRowKind.Working, "prompt"));
+            var prompt = WorkingRow("prompt", OpenCodeMessageRole.User);
+            var cold = WorkingRow("cold", kind: OpenCodeTranscriptSemanticRowKind.Working);
+            cold = cold with { Message = cold.Message with { Parts = [new OpenCodeTextMessagePart("# Cold body", OpenCodeTextFormat.Markdown)] } };
+            var final = WorkingRow("final", kind: OpenCodeTranscriptSemanticRowKind.Final);
+            session.Messages = nested ? [prompt.Message, cold.Message, final.Message] : [prompt.Message];
+            session.TranscriptBaseline = new([]) { CurrentRows = nested ? [prompt, cold, final] : [prompt] };
             var control = new OpenCodeControl(renderer.Render) { Session = session };
             await using var mount = MountControlForPresentation(control, session);
             try
             {
+                await WaitForTranscriptAsync(control);
+                var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+                var sibling = viewModel.Messages[0];
+                var root = viewModel.Messages.Last();
+                if (nested) viewModel.SetTranscriptDetailExpansion(viewModel.Messages[1].Blocks.Single().Working!, true);
+                else
+                {
+                    session.Messages = [prompt.Message, cold.Message];
+                    session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                }
                 var call = await renderer.WaitForStartAsync("# Cold body");
                 Assert.False(call.StartedOnUiThread);
-                var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
-                var row = viewModel.GetMessage("cold")!;
-                var root = viewModel.Messages.Last();
-                Assert.Equal("# Cold body", row.PlainText);
+                Assert.Null(viewModel.GetMessage("cold"));
                 var checkpoint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 Dispatcher.UIThread.Post(() => checkpoint.SetResult(), DispatcherPriority.Input);
                 await checkpoint.Task.WaitAsync(TimeSpan.FromSeconds(2));
                 call.Complete();
-                await WaitUntilAsync(() => row.TextBlocks.Any(block => block.Text == "Cold body"), TimeSpan.FromSeconds(2));
+                await WaitForTranscriptAsync(control);
+                var row = viewModel.GetMessage("cold")!;
+                Assert.Equal("Cold body", Assert.Single(row.TextBlocks).Text);
+                Assert.Equal("# Cold body", row.PlainText);
                 Assert.Same(row, viewModel.GetMessage("cold"));
-                Assert.Same(root, viewModel.Messages.Last());
+                Assert.Same(sibling, viewModel.Messages[0]);
+                if (nested) Assert.Same(root, viewModel.Messages.Last());
                 Assert.Equal(1, renderer.StartCount);
             }
             finally { await renderer.ReleaseAllAndDrainAsync(); }

@@ -41,7 +41,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             FlyoutBase.ShowAttachedFlyout(control.FindControl<Button>("SessionMenuButton")!);
             await WaitForLayoutAsync(2);
@@ -93,7 +93,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(3);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -122,7 +122,7 @@ public sealed partial class OpenCodeControlTests
                 ShowMessageActions = false,
             };
 
-            await WaitForLayoutAsync(2);
+            await WaitForTranscriptAsync(control);
 
             Assert.False(runTargetButton.IsVisible);
             richMessage = ((IEnumerable<object>)transcript.ItemsSource!).Single();
@@ -155,7 +155,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
@@ -210,7 +210,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -286,7 +286,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             var diagnosticsRail = Assert.Single(window.GetVisualDescendants()
@@ -355,7 +355,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             Assert.Equal(new Thickness(8, 7), ReadResource<Thickness>(control, "OpenCodeControlCommandRowPadding"));
@@ -414,7 +414,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcriptGroup = Assert.Single(window.GetVisualDescendants()
@@ -470,7 +470,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var textBubble = FindTranscriptTextBubble(window, "user prompt 0");
@@ -527,7 +527,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(2);
 
@@ -614,6 +614,8 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
+            await WaitForTranscriptAsync(unsupportedControl);
+            await WaitForTranscriptAsync(disabledControl);
             await WaitForLayoutAsync(2);
 
             Assert.False(unsupportedControl.FindControl<Button>("TaskProgressPanel")!.IsVisible);
@@ -666,7 +668,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             var panel = control.FindControl<Button>("TaskProgressPanel");
@@ -772,7 +774,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var title = control.FindControl<TextBlock>("HeaderTitleTextBlock");
@@ -809,7 +811,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var title = control.FindControl<TextBlock>("HeaderTitleTextBlock");
@@ -850,7 +852,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var toolbarPresenter = control.FindControl<ContentPresenter>("ToolbarPresenter");
@@ -915,7 +917,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
             FlyoutBase.ShowAttachedFlyout(control.FindControl<Button>("SessionMenuButton")!);
             await WaitForLayoutAsync(2);
@@ -985,7 +987,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             var sessionMenuButton = control.FindControl<Button>("SessionMenuButton")!;
@@ -1036,7 +1038,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             var chromeRoot = control.FindControl<Grid>("ChromeRoot");
@@ -1096,7 +1098,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             var chromeRoot = control.FindControl<Grid>("ChromeRoot");
@@ -1218,7 +1220,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             var toolbarPanel = control.FindControl<Border>("ToolbarPanel")!;
@@ -1276,7 +1278,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(2);
 
             var chromeRoot = control.FindControl<Grid>("ChromeRoot");
@@ -1330,7 +1332,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -1414,7 +1416,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -1475,7 +1477,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -1529,7 +1531,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -1590,7 +1592,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -1648,7 +1650,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -1725,7 +1727,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -1788,7 +1790,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");

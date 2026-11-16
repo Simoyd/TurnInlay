@@ -2167,6 +2167,17 @@ var value = {index};
         }
     }
 
+    private static async Task WaitForTranscriptAsync(OpenCodeControl control)
+    {
+        // First admit queued session changes, then join their finite preparation.
+        // This is deliberately separate from layout barriers: held-parser/frame
+        // tests must be able to observe an uncommitted presentation.
+        await WaitForLayoutAsync(2);
+        var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+        await viewModel.DrainRenderOperationsAsync();
+        await WaitForLayoutAsync(2);
+    }
+
     private static async Task CloseWindowAndDrainAsync(Window window, int passes = 2)
     {
         // UI thread required: headless windows should close before dispatcher teardown and

@@ -75,17 +75,28 @@ internal sealed partial class OpenCodeControlViewModel
         return false;
     }
 
-    private void CacheMarkdownParseResult(string messageId, string markdown, OpenCodeMarkdownParseResult result)
+    private void CacheMarkdownParseResult(string messageId, string markdown, OpenCodeMarkdownParseResult result, long? expectedEpoch = null)
     {
         lock (_renderDataGate)
         {
+            if (expectedEpoch is { } expected && expected != _renderDataEpoch) return;
             if (_markdownRenderCache.TryGetValue(markdown, out var existing))
             {
                 existing.Owners.Add(messageId);
                 Touch(_markdownRenderCacheLru, _markdownRenderCacheNodes, markdown);
                 return;
             }
-            var bytes = EstimateMarkdownRenderBytes(markdown, result);
+        }
+        var bytes = EstimateMarkdownRenderBytes(markdown, result);
+        lock (_renderDataGate)
+        {
+            if (expectedEpoch is { } expected && expected != _renderDataEpoch) return;
+            if (_markdownRenderCache.TryGetValue(markdown, out var existing))
+            {
+                existing.Owners.Add(messageId);
+                Touch(_markdownRenderCacheLru, _markdownRenderCacheNodes, markdown);
+                return;
+            }
             var entry = new OpenCodeMarkdownRenderCacheEntry(result, bytes);
             entry.Owners.Add(messageId);
             _markdownRenderCache.Add(markdown, entry);
@@ -126,6 +137,10 @@ internal sealed partial class OpenCodeControlViewModel
         var message = GetMessage(args.MessageId);
         if (message is not null && message.Blocks.Any(block => block.UsesMarkdown && block.TextForCopy == args.Markdown))
             message.ApplyMarkdown(args.BlockOrdinal, args.Result);
+        var key = (args.MessageId, args.BlockOrdinal);
+        _acceptedMarkdownDemand.Remove(key);
+        if (_markdownDemandOwners.Remove(key, out var owner) && !_markdownDemandOwners.ContainsValue(owner))
+            _acceptedMarkdownSources.Remove(owner);
         return true;
     }
 
@@ -217,7 +232,12 @@ internal sealed partial class OpenCodeControlViewModel
         return drain;
     }
 
-    internal Task DrainRenderOperationsAsync() => Task.WhenAll(DrainPreparationAsync(), _streamingMarkdownRenderCoordinator.DrainAsync());
+    internal async Task DrainRenderOperationsAsync()
+    {
+        await DrainPreparationAsync().ConfigureAwait(false);
+        // A captured preparation can schedule its renderer after the drain starts.
+        await _streamingMarkdownRenderCoordinator.DrainAsync().ConfigureAwait(false);
+    }
 
     private static long EstimateMessageRenderBytes(OpenCodeMessage message)
     {

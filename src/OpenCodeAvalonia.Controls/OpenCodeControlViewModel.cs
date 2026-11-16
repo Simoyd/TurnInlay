@@ -852,7 +852,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             || scope.HasFlag(OpenCodeControlSyncScope.Capabilities);
         if (synchronizeTranscriptPresentation && (requiresFullMessageSync || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)))
         {
-            RequestTranscriptPreparation(session, toggles, diagnosticsEnabled);
+            RequestTranscriptPreparation(session, toggles, diagnosticsEnabled, scope);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
@@ -887,7 +887,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         if (synchronizeTranscriptPresentation
             && (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities)))
         {
-            SyncMessageRuntimeSourceActions(session);
+            SyncMessageRuntimeSourceActions(session.Capabilities);
         }
 
         if (synchronizeTranscriptPresentation
@@ -1627,9 +1627,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private readonly HashSet<string> _renderSourceOwners = new(StringComparer.Ordinal);
 
-    private IReadOnlySet<string> ReconcileMaterializedPresentationOwners(OpenCodeTranscriptInput input, IReadOnlyList<OpenCodeMessage> projected)
+    private void ReconcileMaterializedPresentationOwners(IReadOnlyList<OpenCodeMessage> projected, IReadOnlySet<string> currentOwners)
     {
-        var currentOwners = OpenCodeTranscriptProjection.GetProjectionPresentationOwnerIds(input, projected);
         // Render-cache keys include synthetic Working/compaction containers, unlike
         // persisted source-owner keys. Retirement cannot depend on mounted rows:
         // hide has already cleared that map before a source can be removed.
@@ -1649,7 +1648,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 _detailExpansionOverrides.Remove(key);
             }
         }
-        return currentOwners;
     }
 
     internal void PrunePhysicallyRetiredPresentationOwners(IReadOnlySet<string>? retiredOwners)
@@ -1754,12 +1752,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return candidate.Role == OpenCodeMessageRole.Assistant ? candidate.Id : null;
     }
 
-    internal static string? ResolveStreamingMarkdownMessageId(
+    internal static string? ResolveLiveTranscriptMessageId(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeSessionState sessionState,
         OpenCodeMessageRenderOptions options)
     {
-        if (!options.ShowMarkdown || !IsLiveAssistantTailState(sessionState) || projected.Count == 0)
+        if (!IsLiveAssistantTailState(sessionState) || projected.Count == 0)
         {
             return null;
         }
@@ -1772,17 +1770,16 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 continue;
             }
 
-            if (IsAssistantMessageComplete(candidate) || options.CompleteFinalOutputMessageIds.Contains(candidate.Id))
+            if (IsAssistantMessageComplete(candidate) || options.CompleteFinalOutputMessageIds.Contains(candidate.Id)
+                || candidate.Parts.FirstOrDefault() is OpenCodeWorkingSpanMessagePart or OpenCodeCompactionSummaryMessagePart)
             {
                 return null;
             }
 
-            var parts = candidate.Parts.FirstOrDefault() is OpenCodeRetrySegmentMessagePart segment
-                ? segment.Source.Parts.Skip(segment.Start).Take(segment.End - segment.Start)
-                : candidate.Parts;
-            return parts.OfType<OpenCodeTextMessagePart>().Any(static part => part.Format == OpenCodeTextFormat.Markdown && !string.IsNullOrWhiteSpace(part.Text))
-                ? candidate.Id
-                : null;
+            // Live ownership is an execution/completion fact, not a Markdown
+            // format flag. Plain text or a disabled Markdown capability must not
+            // make settled history wait for a continuously changing live tail.
+            return candidate.Id;
         }
 
         return null;
@@ -2118,24 +2115,24 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return new OpenCodeTaskTruthViewProjectionFacts(chips, details);
     }
 
-    private void SyncMessageRuntimeSourceActions(IOpenCodeSession session)
+    private void SyncMessageRuntimeSourceActions(OpenCodeSessionCapabilities capabilities)
     {
-        var forkSourceIds = GetRuntimeActionSourceMessageIds(session, OpenCodeRuntimeActionKind.Fork);
-        var revertSourceIds = GetRuntimeActionSourceMessageIds(session, OpenCodeRuntimeActionKind.Undo);
+        var forkSourceIds = GetRuntimeActionSourceMessageIds(capabilities, OpenCodeRuntimeActionKind.Fork);
+        var revertSourceIds = GetRuntimeActionSourceMessageIds(capabilities, OpenCodeRuntimeActionKind.Undo);
         foreach (var message in EnumeratePresentedMessages(Messages))
         {
             message.SetRuntimeSourceActions(forkSourceIds.Contains(message.Id), revertSourceIds.Contains(message.Id));
         }
     }
 
-    private static HashSet<string> GetRuntimeActionSourceMessageIds(IOpenCodeSession session, OpenCodeRuntimeActionKind kind)
+    private static HashSet<string> GetRuntimeActionSourceMessageIds(OpenCodeSessionCapabilities capabilities, OpenCodeRuntimeActionKind kind)
     {
-        if (!session.Capabilities.SupportsRuntimeActions)
+        if (!capabilities.SupportsRuntimeActions)
         {
             return new HashSet<string>(StringComparer.Ordinal);
         }
 
-        var option = session.Capabilities.RuntimeActions.FirstOrDefault(action => action.Kind == kind && !action.IsDisabled && action.SupportsSourceMessage);
+        var option = capabilities.RuntimeActions.FirstOrDefault(action => action.Kind == kind && !action.IsDisabled && action.SupportsSourceMessage);
         return option is null
             ? new HashSet<string>(StringComparer.Ordinal)
             : option.SupportedSourceMessageIds.ToHashSet(StringComparer.Ordinal);

@@ -38,7 +38,7 @@ public sealed partial class OpenCodeControlTests
             control.IsVisible = true;
             session.Messages = [CreateTestMessage("new-row", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("New conversation")])];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await WaitForLayoutAsync(3);
+            await WaitForTranscriptAsync(control);
             Assert.Equal("New conversation", ReadMessagePlainText(control, "new-row"));
             return true;
         }, CancellationToken.None);
@@ -229,7 +229,7 @@ public sealed partial class OpenCodeControlTests
                 control.IsVisible = true;
                 var fresh = await renderer.WaitForStartAsync("# fresh");
                 fresh.Complete();
-                await WaitUntilAsync(() => ReadBlocks(ReadViewModelMessages(control).Single())
+                await WaitUntilAsync(() => ReadViewModelMessages(control).SelectMany(ReadBlocks)
                     .Any(block => ReadStringProperty(block, "DisplayText") == "fresh"), TimeSpan.FromSeconds(2));
                 control.IsVisible = false;
                 drain = operation switch
@@ -292,6 +292,9 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => viewModel.Messages.Count == 321 && viewModel.Messages.All(row => row.TextBlocks.Count > 0), TimeSpan.FromSeconds(5));
             Assert.Equal(321, parses);
             var rows = viewModel.Messages.ToArray();
+            await viewModel.DrainRenderOperationsAsync();
+            Assert.Empty(ReadNonPublicField<System.Collections.IDictionary>(viewModel, "_acceptedMarkdownDemand"));
+            Assert.Empty(ReadNonPublicField<System.Collections.IDictionary>(viewModel, "_acceptedMarkdownSources"));
             Sync();
             Assert.Equal(321, parses);
             session.UpdateTailMarkdownText("# changed tail");
@@ -301,6 +304,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(rows, viewModel.Messages);
             viewModel.ImportTranscriptPresentationState(null);
             Sync();
+            await viewModel.DrainRenderOperationsAsync();
             await WaitUntilAsync(() => viewModel.Messages.All(row => row.TextBlocks.Count > 0), TimeSpan.FromSeconds(5));
             Assert.Equal(643, parses);
             await viewModel.DetachAndRetireAllRenderStatesAsync();
@@ -311,15 +315,17 @@ public sealed partial class OpenCodeControlTests
     [Fact]
     public async Task ThinkingAnimationNotifiesOnlyCurrentOwnerAndClearsPredecessor()
     {
-        await _session.Dispatch(() =>
+        await _session.Dispatch(async () =>
         {
             var session = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Thinking");
             session.Messages = Enumerable.Range(0, 20).Select(index => CreateTestMessage(
                 $"row-{index}", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart($"Row {index}")])).ToArray();
             var viewModel = new OpenCodeControlViewModel();
-            void Sync() => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, null,
+            await using var lifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.UIThread);
+            void Sync() => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, lifetime,
                 Array.Empty<OpenCodeSessionBoundTask>(), new OpenCodeFeatureToggles(), false, true, true, false, null);
             Sync();
+            await viewModel.DrainRenderOperationsAsync();
             var notified = new List<string>();
             foreach (var row in viewModel.Messages)
                 row.PropertyChanged += (_, args) => { if (args.PropertyName == "InlineThinkingIndicatorDots") notified.Add(row.Id); };
@@ -328,8 +334,11 @@ public sealed partial class OpenCodeControlTests
             var predecessor = viewModel.Messages[^1];
             session.Messages = session.Messages.Take(19).ToArray();
             Sync();
+            await viewModel.DrainRenderOperationsAsync();
             Assert.False(predecessor.ShowInlineThinkingIndicator);
             Assert.True(viewModel.Messages[^1].ShowInlineThinkingIndicator);
+            await viewModel.DetachAndRetireAllRenderStatesAsync();
+            await session.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -371,7 +380,7 @@ public sealed partial class OpenCodeControlTests
                 $"old-{index}", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart($"Old row {index}")])).ToArray();
             var control = new OpenCodeControl { Session = session };
             await using var mount = MountControlForPresentation(control, session);
-            await WaitForLayoutAsync(3);
+            await WaitForTranscriptAsync(control);
             var repeater = control.FindControl<ItemsRepeater>("TranscriptItems")!;
             Assert.NotEmpty(repeater.Children);
             await control.ResetAsync();
@@ -382,7 +391,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Null(pool?.TryGetElement(string.Empty, null));
             session.Messages = [CreateTestMessage("fresh", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Fresh row")])];
             control.Session = session;
-            await WaitForLayoutAsync(3);
+            await WaitForTranscriptAsync(control);
             Assert.Same(repeater, control.FindControl<ItemsRepeater>("TranscriptItems"));
             Assert.NotEmpty(repeater.Children);
             Assert.Equal("Fresh row", ReadMessagePlainText(control, "fresh"));

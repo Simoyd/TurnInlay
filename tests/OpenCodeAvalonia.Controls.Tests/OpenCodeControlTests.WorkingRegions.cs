@@ -187,22 +187,22 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 760, Height = 700, Content = control };
             try
             {
-                window.Show(); await WaitForLayoutAsync(4);
+                window.Show(); await WaitForTranscriptAsync(control);
                 var viewModel = (OpenCodeControlViewModel)control.DataContext!;
                 var groupId = viewModel.Messages[1].Id;
                 var toggle = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WorkingDetailToggleButton" && button.IsEffectivelyVisible);
                 toggle.Focus(); window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-                await WaitForLayoutAsync(2);
+                await WaitForTranscriptAsync(control);
                 Assert.True(viewModel.Messages[1].Blocks.Single().Working!.IsExpanded);
 
                 Publish(prompt, work, first, result, last);
-                await WaitForLayoutAsync(3);
+                await WaitForTranscriptAsync(control);
                 Assert.Contains(viewModel.Messages, message => message.Id == first.StableId);
                 Assert.Contains(viewModel.Messages, message => message.Id == last.StableId);
 
                 Publish(prompt, work, first, result, last with { Kind = OpenCodeTranscriptSemanticRowKind.Final });
-                await WaitForLayoutAsync(4);
+                await WaitForTranscriptAsync(control);
                 Assert.Equal(new[] { "prompt", groupId, "last" }, viewModel.Messages.Select(message => message.Id));
                 var working = viewModel.Messages[1].Blocks.Single().Working!;
                 Assert.True(working.IsExpanded);
@@ -246,10 +246,10 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 760, Height = 700, Content = control };
             try
             {
-                window.Show(); await WaitForLayoutAsync(4);
+                window.Show(); await WaitForTranscriptAsync(control);
                 var toggle = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "CompactionSummaryToggleButton" && button.IsEffectivelyVisible);
                 toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await WaitForLayoutAsync(4);
+                await WaitForTranscriptAsync(control);
                 var viewModel = (OpenCodeControlViewModel)control.DataContext!;
                 var history = viewModel.Messages[0].Blocks.Single().CompactionSummary!.Messages;
                 Assert.Equal(3, history.Count);
@@ -258,7 +258,8 @@ public sealed partial class OpenCodeControlTests
                 var working = history[1].Blocks.Single().Working!;
                 Assert.Empty(working.Messages);
                 Assert.Equal(new[] { "work", "first", "notice" }, working.Sources.Select(message => message.Id));
-                working.RestoreExpansionState(true, true);
+                viewModel.SetTranscriptDetailExpansion(working, true);
+                await WaitForTranscriptAsync(control);
                 Assert.Equal(new[] { "work", "first", "notice" }, working.Messages.Select(message => message.Id));
                 Assert.DoesNotContain(history, message => message.Id == "summary");
                 Assert.Single(viewModel.Messages, message => message.Id == "summary");

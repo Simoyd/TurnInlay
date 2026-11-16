@@ -35,7 +35,9 @@ public sealed class NativeContextUsageTests(RuntimeHeadlessFixture fixture)
             try
             {
                 window.Show();
-                await control.DrainPresentationAsync();
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await NativePresentationTestHelpers.DrainPreparedTranscriptAsync(control, deadline.Token);
                 await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
                 window.UpdateLayout();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();

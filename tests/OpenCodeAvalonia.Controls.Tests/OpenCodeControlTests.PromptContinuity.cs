@@ -17,7 +17,7 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [session.Messages[0] with { Metadata = session.Messages[0].Metadata with { FinishReason = "stop" } }];
             var control = new OpenCodeControl { Session = session };
             var window = new Window { Width = 900, Height = 700, Content = control };
-            window.Show(); await WaitForLayoutAsync(4);
+            window.Show(); await WaitForTranscriptAsync(control);
             var vm = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             var footer = ReadProperty<string>(Assert.Single(ReadViewModelMessages(control)), "TurnFooterText");
             Assert.Equal("4.1K (1%)", vm.ContextSizeText);

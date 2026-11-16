@@ -172,7 +172,8 @@ internal sealed class OpenCodeMessageRenderState
         Func<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
         Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
-        OpenCodePreparedMessageDescription? description = null)
+        OpenCodePreparedMessageDescription? description = null,
+        IReadOnlyDictionary<OpenCodeMarkdownRenderRequest, OpenCodePreparedMarkdownData>? preparedMarkdown = null)
     {
         if (IsSyntheticWorkingMessage(message))
         {
@@ -284,15 +285,17 @@ internal sealed class OpenCodeMessageRenderState
         {
             var formattedAsMarkdown = options.ShowMarkdown && part.Format == OpenCodeTextFormat.Markdown;
             var text = part.Text;
-            var rendered = formattedAsMarkdown
+            var request = new OpenCodeMarkdownRenderRequest(visualMessageId, textBlockOrdinal, text);
+            var prepared = formattedAsMarkdown ? preparedMarkdown?.GetValueOrDefault(request) : null;
+            var rendered = prepared?.Blocks ?? (formattedAsMarkdown
                 ? getMarkdownParseResult(new OpenCodeMarkdownRenderRequest(visualMessageId, textBlockOrdinal, text)).Bind(message.Id)
-                : [OpenCodeTextBlockViewItem.CreateParagraph(message.Id, text)];
-            if (!options.AllowGranularActions)
+                : [OpenCodeTextBlockViewItem.CreateParagraph(message.Id, text)]);
+            if (prepared is null && !options.AllowGranularActions)
             {
                 rendered = rendered.Select(static block => block.WithoutGranularActions()).ToArray();
             }
             textBlocks.AddRange(rendered);
-            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text, options.AllowGranularActions, formattedAsMarkdown));
+            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text, options.AllowGranularActions, formattedAsMarkdown, prepared?.Rendered));
         }
 
         foreach (var part in description?.Parts ?? CoalesceDisplayParts(message, options))

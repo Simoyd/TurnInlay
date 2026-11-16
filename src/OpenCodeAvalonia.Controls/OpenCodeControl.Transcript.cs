@@ -14,7 +14,7 @@ public partial class OpenCodeControl
 {
     private void OnTranscriptMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (_transcriptPresentationLifetime is null || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None)
+        if (_transcriptPresentationLifetime is null || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None || !TranscriptCommitGate.IsCommitted)
         {
             return;
         }
@@ -31,7 +31,7 @@ public partial class OpenCodeControl
 
     private void OnTranscriptLayoutUpdated(object? sender, EventArgs e)
     {
-        if (_transcriptPresentationLifetime is null || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None)
+        if (_transcriptPresentationLifetime is null || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None || !TranscriptCommitGate.IsCommitted)
         {
             return;
         }
@@ -59,7 +59,7 @@ public partial class OpenCodeControl
 
     private void OnTranscriptSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (_transcriptPresentationLifetime is null || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None)
+        if (_transcriptPresentationLifetime is null || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None || !TranscriptCommitGate.IsCommitted)
         {
             return;
         }
@@ -504,6 +504,7 @@ public partial class OpenCodeControl
     {
         if (_transcriptPresentationLifetime is null
             || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None
+            || !TranscriptCommitGate.IsCommitted && !_transcriptUserScrollActive && !_transcriptUserScrollPending
             || sender is not ScrollViewer scrollViewer)
         {
             return;
@@ -555,6 +556,7 @@ public partial class OpenCodeControl
     {
         if (_transcriptPresentationLifetime is not { } lifetime
             || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None
+            || !TranscriptCommitGate.IsCommitted
             || _activeSession is null
             || !_transcriptBottomLocked
             || _transcriptUserScrollActive)
@@ -666,7 +668,7 @@ public partial class OpenCodeControl
 
     private void QueueTranscriptAnchorRestore()
     {
-        if (_transcriptPresentationLifetime is not { } lifetime || _transcriptBottomLocked || _transcriptUserScrollActive)
+        if (_transcriptPresentationLifetime is not { } lifetime || _transcriptBottomLocked || _transcriptUserScrollActive || !TranscriptCommitGate.IsCommitted)
         {
             return;
         }

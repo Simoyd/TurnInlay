@@ -58,6 +58,8 @@ The manifest and gallery must not contain absolute repo, home, temp, provider/ac
 
 Available first-pass targets:
 
+- `control-transcript-loading-{light,dark}`: a synthetic transcript held at the real preparation commit, with pane-local loading and an enabled composer. Capture at `900x700,360x700`; this proves the displayed loading slot, not parser duration or native readiness. Prepared current/Working/history siblings use the explicit finite preparation drain before capture, not elapsed-time readiness.
+
 - `control-pending-reply-{light,dark}`: a held synthetic approval reply through the real Allow once handler; inspect truthful pending heading, disabled reply buttons, normal/narrow measured wrapping and host-theme contrast at `900x700,360x700`. No native request or provider is involved.
 
 - `control-normal-dropdown`: standalone Fluent ComboBox dropdown reference for popup pixel capture.

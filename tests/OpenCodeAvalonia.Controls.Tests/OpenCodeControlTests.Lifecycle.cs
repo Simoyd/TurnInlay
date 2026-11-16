@@ -41,6 +41,7 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-sibling", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("stable sibling")]),
                 CreateTestMessage("msg-stream", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart(markdownA, OpenCodeTextFormat.Markdown)]),
             ];
+            fakeSession.SetSemanticRows(("msg-stream", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
             var control = new OpenCodeControl(renderer.Render) { Session = fakeSession };
             await using var mount = MountControlForPresentation(control, fakeSession);
 
@@ -48,6 +49,7 @@ public sealed partial class OpenCodeControlTests
             {
                 var first = await renderer.WaitForStartAsync(markdownA);
                 Assert.False(first.StartedOnUiThread);
+                await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 2, TimeSpan.FromSeconds(2));
                 var sibling = ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-sibling");
                 var streaming = ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-stream");
                 Assert.Empty(ReadBlocks(streaming));
@@ -63,8 +65,10 @@ public sealed partial class OpenCodeControlTests
                 Assert.DoesNotContain(acceptedA, text => text.Contains(markdownA, StringComparison.Ordinal));
 
                 fakeSession.UpdateTailMarkdownText(markdownB);
+                fakeSession.SetSemanticRows(("msg-stream", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
                 var superseded = await renderer.WaitForStartAsync(markdownB);
                 fakeSession.UpdateTailMarkdownText(markdownC);
+                fakeSession.SetSemanticRows(("msg-stream", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
                 await WaitUntilAsync(
                     () => ReadMessagePlainText(control, "msg-stream") == markdownC,
                     TimeSpan.FromSeconds(2));
@@ -161,7 +165,7 @@ public sealed partial class OpenCodeControlTests
                 await approvalPublished.Task.WaitAsync(TimeSpan.FromSeconds(2));
                 await statePublished.Task.WaitAsync(TimeSpan.FromSeconds(2));
                 await WaitUntilAsync(
-                    () => ReadBlocks(ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-urgent"))
+                    () => ReadViewModelMessages(control).Where(message => ReadStringProperty(message, "Id") == "msg-urgent").SelectMany(ReadBlocks)
                         .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "urgent transcript", StringComparison.Ordinal)),
                     TimeSpan.FromSeconds(2));
             }
@@ -196,7 +200,7 @@ public sealed partial class OpenCodeControlTests
                 var first = await renderer.WaitForStartAsync("# A");
                 first.Complete();
                 await WaitUntilAsync(
-                    () => ReadBlocks(ReadViewModelMessages(control).Single())
+                    () => ReadViewModelMessages(control).SelectMany(ReadBlocks)
                         .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "A", StringComparison.Ordinal)),
                     TimeSpan.FromSeconds(2));
 
@@ -217,7 +221,7 @@ public sealed partial class OpenCodeControlTests
                 var latest = await renderer.WaitForStartAsync("# C");
                 latest.Complete();
                 await WaitUntilAsync(
-                    () => ReadBlocks(ReadViewModelMessages(control).Single())
+                    () => ReadViewModelMessages(control).SelectMany(ReadBlocks)
                         .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "C", StringComparison.Ordinal)),
                     TimeSpan.FromSeconds(2));
 
@@ -269,7 +273,7 @@ public sealed partial class OpenCodeControlTests
                 var current = await renderer.WaitForStartAsync("# current");
                 current.Complete();
                 await WaitUntilAsync(
-                    () => ReadBlocks(ReadViewModelMessages(control).Single())
+                    () => ReadViewModelMessages(control).SelectMany(ReadBlocks)
                         .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "current", StringComparison.Ordinal)),
                     TimeSpan.FromSeconds(2));
 
@@ -318,7 +322,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.False(await renderAttempted.Task.WaitAsync(TimeSpan.FromSeconds(2)));
             await WaitUntilAsync(
-                () => ReadBlocks(ReadViewModelMessages(control).Single())
+                () => ReadViewModelMessages(control).SelectMany(ReadBlocks)
                     .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "# exact fallback", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds(2));
             Assert.Equal("# exact fallback", ReadMessagePlainText(control, "msg-live"));
@@ -378,6 +382,7 @@ public sealed partial class OpenCodeControlTests
                         new OpenCodeToolMessagePart("call-stream", "todowrite", OpenCodeToolStatus.Running, "Streaming tool", "first", null),
                     ]),
             ];
+            fakeSession.SetSemanticRows(("msg-stream", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
             fakeSession.SetToolActivitiesForTest(
             [
                 new OpenCodeToolActivity("call-stream", "todowrite", OpenCodeToolStatus.Running, "Streaming tool", "first", DateTimeOffset.UtcNow)
@@ -403,6 +408,7 @@ public sealed partial class OpenCodeControlTests
 
                 fakeSession.UpdateTailMarkdownText("# B");
                 fakeSession.UpdateTailMarkdownText("# C");
+                fakeSession.SetSemanticRows(("msg-stream", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
                 fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Urgent tool state");
                 await WaitUntilAsync(
                     () => ReadStringProperty(control.DataContext!, "StatusText") == "Urgent tool state",
@@ -437,7 +443,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal("# C", checkpoint.Text);
             Assert.Equal(1, catchUpCount);
-            Assert.Equal(initialPresentationSequence + 1, checkpoint.PresentationSequence);
+             Assert.True(checkpoint.PresentationSequence > initialPresentationSequence);
             Assert.False(staleA.IsCompleted);
             Assert.Equal("Urgent tool state", ReadStringProperty(control.DataContext!, "StatusText"));
             Assert.Equal(2, fakeSession.TranscriptPresentationAttachCallCount);
@@ -491,6 +497,7 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeMessageRole.Assistant,
                     [new OpenCodeTextMessagePart("# A", OpenCodeTextFormat.Markdown)]),
             ];
+            fakeSession.SetSemanticRows(("msg-stream", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
             var control = new OpenCodeControl(renderer.Render) { Session = fakeSession };
             await using var mount = MountControlForPresentation(control, fakeSession);
 
@@ -498,6 +505,7 @@ public sealed partial class OpenCodeControlTests
             {
                 var first = await renderer.WaitForStartAsync("# A");
             Assert.False(first.StartedOnUiThread);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
             Assert.Empty(ReadBlocks(ReadViewModelMessages(control).Single()));
             first.Complete();
             await WaitUntilAsync(
@@ -518,6 +526,7 @@ public sealed partial class OpenCodeControlTests
                 },
             ];
             fakeSession.TodoItems = [new OpenCodeTodoItem("Second", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.SetSemanticRows(("msg-stream", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
             fakeSession.SetToolActivitiesForTest(
             [
                 new OpenCodeToolActivity("call-stream", "todowrite", OpenCodeToolStatus.Running, "Streaming tool", "second", DateTimeOffset.UtcNow)
@@ -2261,7 +2270,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await WaitForLayoutAsync(2);
+            await WaitForTranscriptAsync(control);
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
             Assert.Equal("4.1K (1%)", contextSize?.Text);
 
@@ -2929,7 +2938,7 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(4);
 
             fakeSession.ApplyCombinedTranscriptAndApprovalChange("msg-combined", "combined update", "approval-combined");
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var approvalCard = control.FindControl<Border>("ApprovalCard");

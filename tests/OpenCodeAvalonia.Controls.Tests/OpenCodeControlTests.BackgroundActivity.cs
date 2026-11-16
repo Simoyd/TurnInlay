@@ -41,15 +41,15 @@ public sealed partial class OpenCodeControlTests
             try
             {
                 window.Show();
-                await WaitForLayoutAsync(4);
+                await WaitForTranscriptAsync(control);
                 window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CompactionSummaryToggleButton" && b.IsEffectivelyVisible)
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await WaitForLayoutAsync(6);
+                await WaitForTranscriptAsync(control);
                 var toggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible);
                 var result = Assert.IsType<OpenCodeGeneratedContextViewItem>(toggle.CommandParameter);
                 Assert.False(result.IsExpanded);
                 toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await WaitForLayoutAsync(4);
+                await WaitForTranscriptAsync(control);
                 Button ResultButton() => window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Equals(b.Content, "Open child session"));
                 var button = ResultButton();
                 Assert.Same(result, button.DataContext); // Actual rebound XAML context, not a fabricated block.
@@ -75,10 +75,10 @@ public sealed partial class OpenCodeControlTests
                 toolToggle.CommandParameter = parameter;
 
                 control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowChildSessions = false };
-                await WaitForLayoutAsync(4);
+                await WaitForTranscriptAsync(control);
                 Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && Equals(b.Content, "Open child session"));
                 control.FeatureToggles = OpenCodeFeatureToggles.Default;
-                await WaitForLayoutAsync(4);
+                await WaitForTranscriptAsync(control);
                 Assert.Equal(child, ResultButton().CommandParameter);
                 Assert.Single(navigation);
                 Assert.Equal(1, externalOpens); // Ordinary links are available in selected history; child mutation is not.
@@ -110,20 +110,20 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = session };
             var window = new Window { Width = 900, Height = 700, Content = control };
             window.Show();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             var summaryToggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CompactionSummaryToggleButton" && b.IsEffectivelyVisible);
             summaryToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForLayoutAsync(6);
+            await WaitForTranscriptAsync(control);
             var resultToggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible);
             var detail = Assert.IsType<OpenCodeGeneratedContextViewItem>(resultToggle.CommandParameter);
             Assert.False(detail.IsExpanded);
             Assert.Equal(body, detail.FullText);
             Assert.Contains("unfinished", detail.DisplayText);
             resultToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             var copy = window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Equals(b.Content, "Copy result"));
             copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             Assert.Equal(body, await window.Clipboard!.TryGetTextAsync());
             Assert.Equal(2, ReadViewModelMessages(control).Count());
             window.Close();
@@ -146,24 +146,24 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = session };
             var window = new Window { Width = 900, Height = 700, Content = control };
             window.Show();
-            await WaitForLayoutAsync(6);
+            await WaitForTranscriptAsync(control);
             var viewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer")!;
             await UserScrollToAsync(control, viewer, 0, settle: true);
             var before = viewer.Offset.Y;
             session.BackgroundActivities = [session.BackgroundActivities[0] with { Title = "Updated build" }, new("image", OpenCodeBackgroundActivityKind.Image, "Image", OpenCodeBackgroundActivityState.Running, null)];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await WaitForLayoutAsync(6);
+            await WaitForTranscriptAsync(control);
             Assert.InRange(Math.Abs(viewer.Offset.Y - before), 0, 1);
             await UserScrollToAsync(control, viewer, Math.Max(0, viewer.Extent.Height - viewer.Viewport.Height), settle: true);
             session.BackgroundActivities = [.. session.BackgroundActivities, new("second-image", OpenCodeBackgroundActivityKind.Image, "Another image", OpenCodeBackgroundActivityState.Running, null)];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await WaitForLayoutAsync(6);
+            await WaitForTranscriptAsync(control);
             Assert.InRange(Math.Abs(viewer.Offset.Y - (viewer.Extent.Height - viewer.Viewport.Height)), 0, 1);
             var shell = control.FindControl<ItemsControl>("BackgroundActivityItems")!.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.CommandParameter is OpenCodeBackgroundActivityViewItem);
             var point = shell.TranslatePoint(new Avalonia.Point(10, 10), window)!.Value;
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             var row = Assert.IsType<OpenCodeBackgroundActivityViewItem>(shell.CommandParameter);
             Assert.True(row.IsExpanded);
             Assert.Equal("shell output", row.Output);
@@ -242,7 +242,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = session };
             var window = new Window { Width = 900, Height = 700, Content = control };
             window.Show();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             var vm = (OpenCodeControlViewModel)control.DataContext!;
             var row = Assert.Single(vm.BackgroundActivities);
             vm.ToggleBackgroundShell(row, session);
@@ -253,15 +253,15 @@ public sealed partial class OpenCodeControlTests
             {
                 session.BackgroundActivities = [];
                 session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-                await WaitForLayoutAsync(4);
+                await WaitForTranscriptAsync(control);
             }
             if (boundary == "reset") retirement = control.ResetAsync();
             if (boundary == "dispose") retirement = control.ShutdownAsync();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             Assert.True(token.IsCancellationRequested);
             held.SetResult(new(Encoding.UTF8.GetBytes("stale"), 5, 5, false));
             await retirement;
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             Assert.False(row.IsExpanded);
             Assert.Empty(row.Output);
             Assert.Empty(row.Command);
@@ -318,7 +318,7 @@ public sealed partial class OpenCodeControlTests
             control.SessionNavigationRequested += (_, args) => navigations.Add(args.Request.Target.SessionId);
             var window = new Window { Width = 360, Height = 700, Content = control };
             window.Show();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             var vm = (OpenCodeControlViewModel)control.DataContext!;
             Assert.Equal(4, vm.BackgroundActivities.Count);
             Assert.Equal("child", Assert.Single(started).ChildSession.SessionId);
@@ -331,7 +331,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(["child"], navigations);
             var originalToggle = control.GetVisualDescendants().OfType<Button>().First(b => b.Name == "ToolDetailToggleButton" && b.IsEffectivelyVisible);
             originalToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             var originalOpen = control.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Equals(b.Content, "Open child session"));
             originalOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(["child", "child"], navigations);
@@ -339,13 +339,13 @@ public sealed partial class OpenCodeControlTests
             session.BackgroundActivities = [activity with { Title = "Updated review", State = OpenCodeBackgroundActivityState.WaitingForQuestion }, .. session.BackgroundActivities.Skip(1)];
             session.SetStateForTest(OpenCodeSessionState.Running, "Thinking");
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.State);
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             Assert.Same(row, vm.BackgroundActivities[0]);
             Assert.True(button.IsFocused);
             Assert.Contains("Waiting for answer", AutomationProperties.GetName(button));
             Assert.Contains("Thinking", VisibleText(window));
             control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowChildSessions = false };
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             Assert.Same(row, vm.BackgroundActivities[0]);
             Assert.False(row.CanNavigate);
             Assert.True(row.IsPassive);
@@ -354,7 +354,7 @@ public sealed partial class OpenCodeControlTests
             session.BackgroundActivities = [activity with { State = OpenCodeBackgroundActivityState.Settled }];
             session.ChildTaskLifecycles = [lifecycle with { Status = OpenCodeToolStatus.Completed, IsCompacted = true }, resumed with { Status = OpenCodeToolStatus.Completed }];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             Assert.Empty(vm.BackgroundActivities);
             Assert.Equal("child", Assert.Single(finished).ChildSession.SessionId);
             Assert.True(finished[0].IsCompacted);
@@ -381,7 +381,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = session };
             var window = new Window { Width = 360, Height = 700, Content = control };
             window.Show();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             var toggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible);
             var detail = Assert.IsType<OpenCodeGeneratedContextViewItem>(toggle.CommandParameter);
             Assert.False(detail.IsExpanded);
@@ -393,13 +393,13 @@ public sealed partial class OpenCodeControlTests
             toggle.Focus();
             window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
             window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             Assert.True(detail.IsExpanded);
             Assert.Equal(body, detail.ExpandedText);
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && Equals(b.Content, "Copy result") && ReferenceEquals(b.CommandParameter, detail));
             session.Messages = [notice with { Metadata = notice.Metadata with { PendingInput = null } }];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             Assert.Single(ReadViewModelMessages(control));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), b => b.Name == "QueuedBackgroundResultIndicator" && b.IsEffectivelyVisible);
             var consumed = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible);

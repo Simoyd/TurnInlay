@@ -6544,6 +6544,7 @@ public sealed partial class ZellijSampleHostTests
                     new(null, null) { Failure = failure, CompletedAt = now }, [], OpenCodeMessageActionAvailability.Copy));
                 pane.Control.Session = session;
                 await WaitForRenderHydrationAsync(window);
+                await WaitForPreparedTranscriptAsync(pane.Control);
                 var text = pane.Control.GetVisualDescendants().OfType<TextBlock>().Where(item => item.IsEffectivelyVisible).Select(item => item.Text).ToArray();
                 Assert.Contains("Attempt failed — Retry 1 of 5 started", text);
                 Assert.Contains("Prompt failed — stopped", text);

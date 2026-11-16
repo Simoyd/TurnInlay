@@ -2569,6 +2569,7 @@ public sealed partial class OpenCodeControlTests
             window.Show();
             await WaitForLayoutAsync(4);
 
+            await WaitForTranscriptAsync(control);
             control.FindControl<Button>("CommandPaletteButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             var palette = control.FindControl<Border>("CommandPaletteCard");
             var rows = ((IEnumerable<object>)control.FindControl<ItemsControl>("CommandPaletteItems")!.ItemsSource!).ToArray();
@@ -3889,7 +3890,7 @@ public sealed partial class OpenCodeControlTests
             control.SessionNavigationRequested += (_, args) => request = args.Request;
 
             window.Show();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var childBlock = ReadTranscriptBlocks(message).Single(block => string.Equals(ReadEnumName(block, "Kind"), "ChildSession", StringComparison.Ordinal));
             var open = new Button { CommandParameter = ReadProperty<object>(childBlock, "ChildSession") };

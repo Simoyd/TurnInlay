@@ -29,11 +29,17 @@ public sealed class NativeTurnPresentationTests(RuntimeHeadlessFixture fixture)
         await _headless.Dispatch(async () =>
         {
             var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            var errors = new List<string>();
+            control.ErrorRaised += (_, args) => errors.Add(args.Message);
             var window = new Window { Width = width, Height = 700, Content = control,
                 RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
             async Task LayoutAsync()
             {
-                await control.DrainPresentationAsync();
+                // Mount/layout establishes the presentation lifetime before its
+                // finite preparation can be drained; a drain is not a mount API.
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await NativePresentationTestHelpers.DrainPreparedTranscriptAsync(control, deadline.Token);
                 await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
                 window.UpdateLayout();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -47,6 +53,7 @@ public sealed class NativeTurnPresentationTests(RuntimeHeadlessFixture fixture)
             {
                 window.Show(); await LayoutAsync();
                 Assert.Empty(WorkingButtons());
+                Assert.Empty(errors);
                 Assert.True(WorkIsVisible());
 
                 await NativeWorkingProjectionTests.EndProviderStepAsync(session, server, deadline.Token);
@@ -114,6 +121,8 @@ public sealed class NativeTurnPresentationTests(RuntimeHeadlessFixture fixture)
                 StartupMode = OpenCodeControlStartupMode.HostManaged,
                 Session = session,
             };
+            var errors = new List<string>();
+            control.ErrorRaised += (_, args) => errors.Add(args.Message);
             var window = new Window
             {
                 Width = width, Height = 700, Content = control,
@@ -122,7 +131,9 @@ public sealed class NativeTurnPresentationTests(RuntimeHeadlessFixture fixture)
             try
             {
                 window.Show();
-                await control.DrainPresentationAsync();
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await NativePresentationTestHelpers.DrainPreparedTranscriptAsync(control);
                 await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
                 window.UpdateLayout();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -130,6 +141,7 @@ public sealed class NativeTurnPresentationTests(RuntimeHeadlessFixture fixture)
 
                 var rails = window.GetVisualDescendants().OfType<Border>()
                     .Where(border => border.Name == "TranscriptMessageRail" && border.IsEffectivelyVisible).ToArray();
+                Assert.Empty(errors);
                 Assert.Equal(4, rails.Length); // Two user/answer pairs, never two extra empty system rails.
                 Assert.All(rails, rail => Assert.True(rail.Bounds.Height >= 20));
             }
@@ -140,4 +152,5 @@ public sealed class NativeTurnPresentationTests(RuntimeHeadlessFixture fixture)
             }
         }, CancellationToken.None);
     }
+
 }

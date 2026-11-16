@@ -55,7 +55,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 760, Height = 700, Content = control };
             try
             {
-                window.Show(); await WaitForLayoutAsync(4);
+                window.Show(); await WaitForTranscriptAsync(control);
                 var vm = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
                 var working = vm.Messages[1].Blocks.Single().Working!;
                 Assert.False(working.IsExpanded);
@@ -194,7 +194,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 760, Height = 700, Content = control };
             try
             {
-                window.Show(); await WaitForLayoutAsync(4);
+                window.Show(); await WaitForTranscriptAsync(control);
                 var vm = (OpenCodeControlViewModel)control.DataContext!;
                 var working = vm.Messages[1].Blocks.Single().Working!;
                 vm.SetTranscriptDetailExpansion(working, true);
@@ -205,7 +205,7 @@ public sealed partial class OpenCodeControlTests
                 session.Messages = [prompt.Message, final.Message];
                 session.TranscriptBaseline = new([]) { CurrentRows = [prompt, final] };
                 session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-                await WaitForLayoutAsync(4);
+                await WaitForTranscriptAsync(control);
                 Assert.False(cache.Contains("# Retired body"));
                 Assert.True(cache.Contains("# Current body"));
             }
@@ -232,12 +232,17 @@ public sealed partial class OpenCodeControlTests
             var vm = new OpenCodeControlViewModel();
             await using var oldLifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.CurrentDispatcher);
             await using var freshLifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.CurrentDispatcher);
-            var first = new TaskCompletionSource<OpenCodeStreamingMarkdownRenderAvailableEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            vm.StreamingMarkdownRenderAvailable += (_, args) =>
+            var commitEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseCommit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var holdCommit = true;
+            vm.CommitTranscriptPresentationAsync = async (_, _, expose, token) =>
             {
-                if (!first.Task.IsCompleted) first.SetResult(args); // Hold publication, not parsing.
-                else { args.Complete(vm.ApplyStreamingMarkdownRenderAvailable(args)); second.TrySetResult(); }
+                if (holdCommit && await Dispatcher.UIThread.InvokeAsync(() => vm.GetMessage("markdown") is not null, DispatcherPriority.Background))
+                {
+                    commitEntered.TrySetResult();
+                    await releaseCommit.Task.WaitAsync(token);
+                }
+                await Dispatcher.UIThread.InvokeAsync(expose, DispatcherPriority.Background);
             };
             void Sync(OpenCodeControlPresentationLifetime lifetime) => vm.SyncFromSession(session, OpenCodeControlSyncScope.All,
                 true, lifetime, [], OpenCodeFeatureToggles.Default, false, true, true, false, null);
@@ -246,21 +251,20 @@ public sealed partial class OpenCodeControlTests
                 Sync(oldLifetime);
                 if (nested)
                 {
+                    await vm.DrainRenderOperationsAsync();
                     vm.SetTranscriptDetailExpansion(vm.Messages[1].Blocks.Single().Working!, true);
-                    _ = vm.GetMessage("markdown");
                 }
-                var held = await first.Task.WaitAsync(TimeSpan.FromSeconds(2));
-                await vm.DrainRenderOperationsAsync();
-                Assert.Empty(vm.GetMessage("markdown")!.TextBlocks);
+                await commitEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                Assert.True(vm.GetMessage("markdown")!.IsPresentationPreparing);
                 await oldLifetime.RetireAsync();
                 await vm.SuspendRenderOperationsAsync();
-                held.Complete(false);
+                holdCommit = false;
                 Sync(freshLifetime);
-                if (nested) _ = vm.GetMessage("markdown");
-                await second.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                await vm.DrainRenderOperationsAsync();
                 Assert.Equal("Exact content", Assert.Single(vm.GetMessage("markdown")!.TextBlocks).Text);
+                Assert.False(vm.GetMessage("markdown")!.IsPresentationPreparing);
             }
-            finally { await vm.DetachAndRetireAllRenderStatesAsync(); await session.DisposeAsync(); }
+            finally { releaseCommit.TrySetResult(); await vm.DetachAndRetireAllRenderStatesAsync(); await session.DisposeAsync(); }
             return true;
         }, CancellationToken.None);
     }
@@ -275,7 +279,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 760, Height = 700, Content = control };
             try
             {
-                window.Show(); await WaitForLayoutAsync(3);
+                window.Show(); await WaitForTranscriptAsync(control);
                 var retired = await PopulateHideAndRemoveWorkingAsync(session, control);
                 PublishHeadlessInputState();
                 await WaitForLayoutAsync(2);
@@ -296,7 +300,7 @@ public sealed partial class OpenCodeControlTests
     {
         var source = PopulateWorkingRetirementFixture(session);
         session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-        await WaitForLayoutAsync(3);
+        await WaitForTranscriptAsync(control);
         var group = CaptureClosedWorkingReference((OpenCodeControlViewModel)control.DataContext!);
         control.IsVisible = false;
         await control.DrainPresentationAsync();
@@ -304,7 +308,7 @@ public sealed partial class OpenCodeControlTests
         session.TranscriptBaseline = OpenCodeTranscriptBaseline.Empty;
         session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
         control.IsVisible = true;
-        await WaitForLayoutAsync(4);
+        await WaitForTranscriptAsync(control);
         return [source, group];
     }
 

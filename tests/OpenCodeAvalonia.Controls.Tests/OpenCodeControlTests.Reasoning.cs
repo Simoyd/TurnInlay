@@ -280,7 +280,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 360, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var toggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningDetailToggleButton" && IsEffectivelyVisible(button)));
@@ -389,7 +389,7 @@ public sealed partial class OpenCodeControlTests
             host.Children.Add(externalFocus);
             host.Children.Add(control);
             var window = new Window { Width = 900, Height = 700, Content = host };
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var toggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningDetailToggleButton" && IsEffectivelyVisible(button)));
@@ -500,7 +500,7 @@ public sealed partial class OpenCodeControlTests
             var exportControl = new OpenCodeControl { Session = exportSession };
             var exportWindow = new Window { Width = 900, Height = 700, Content = exportControl };
             exportWindow.Show();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(exportControl);
 
             var toggle = Assert.Single(exportControl.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningDetailToggleButton" && IsEffectivelyVisible(button)));
             toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
@@ -529,7 +529,7 @@ public sealed partial class OpenCodeControlTests
             var importWindow = new Window { Width = 900, Height = 700, Content = importControl };
             importWindow.Show();
             await importControl.ImportSessionSnapshotAsync(importedSnapshot);
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(importControl);
 
             var importedToggle = Assert.Single(importControl.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ReasoningDetailToggleButton" && IsEffectivelyVisible(button)));
             Assert.False(Assert.IsType<OpenCodeReasoningViewItem>(importedToggle.CommandParameter).IsExpanded);
@@ -565,7 +565,7 @@ public sealed partial class OpenCodeControlTests
     private static OpenCodeMessageRenderState CreateReasoningRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
     {
         var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options, false);
-        return OpenCodeMessageRenderState.Create(
+        var state = OpenCodeMessageRenderState.Create(
             message,
             options,
             fingerprint,
@@ -573,5 +573,15 @@ public sealed partial class OpenCodeControlTests
             request => OpenCodeMarkdownRenderer.Render(request.Markdown),
             _ => { },
             _ => { });
+        // These adapter-merge unit fixtures supply prepared children explicitly;
+        // reading Messages must no longer invoke a render factory.
+        foreach (var working in state.Blocks.Select(block => block.Working).OfType<OpenCodeWorkingSpanViewItem>())
+            working.SetPreparedMessages(working.Sources.Select(source =>
+            {
+                var child = new OpenCodeMessageViewItem(source.Id);
+                child.Apply(CreateReasoningRenderState(source, options));
+                return child;
+            }).ToArray());
+        return state;
     }
 }

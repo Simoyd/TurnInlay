@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
@@ -452,9 +453,12 @@ public sealed class DebugHostTaskTruthDiagnosticsTests
             _session = session;
         }
 
-        public Task StartControlForDiagnosticsAsync()
+        public async Task StartControlForDiagnosticsAsync()
         {
-            return StartControlAsync();
+            await StartControlAsync();
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.SystemIdle);
+            await Assert.IsType<OpenCodeControlViewModel>(ControlSurface.DataContext).DrainRenderOperationsAsync();
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
         }
 
         protected override Task StartControlAsync()

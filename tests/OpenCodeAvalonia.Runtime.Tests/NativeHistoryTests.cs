@@ -60,7 +60,20 @@ public sealed class NativeHistoryTests
             ["sessionID"] = NativeWire.Session, ["reason"] = "manual", ["text"] = "full summary",
         }, 10), deadline.Token);
         Assert.Empty(session.Messages);
+        var heldInput = session.CaptureTranscriptInput();
+        Assert.Empty(heldInput.Messages);
+        Assert.Empty(heldInput.Baseline!.CurrentRows);
+        Assert.Empty(heldInput.Baseline.Regions);
         release.TrySetResult(); await initialize;
+        var committedInput = session.CaptureTranscriptInput();
+        Assert.Equal(session.SessionId, committedInput.SessionId);
+        Assert.Same(session.Capabilities, committedInput.Capabilities);
+        Assert.Equal(session.State, committedInput.State);
+        Assert.Equal(new[] { "msg_compact" }, committedInput.Messages.Select(message => message.Id));
+        Assert.Equal(committedInput.Messages.Select(message => message.Id), committedInput.Baseline!.CurrentRows.Select(row => row.Message.Id));
+        Assert.Single(committedInput.Baseline.Regions);
+        Assert.Empty(heldInput.Messages);
+        Assert.Empty(heldInput.Baseline.Regions);
         Assert.Equal("full summary", Assert.Single(NativeArtifactTests.Texts(session.Messages)));
         Assert.Single(session.TranscriptBaseline.Regions);
         Assert.Equal(baselineCoversBoundary ? 1 : 2, reads);
@@ -121,10 +134,19 @@ public sealed class NativeHistoryTests
         session.AttachTranscriptPresentation(this);
         var selected = session.SelectCompactionRegionAsync(Assert.Single(session.TranscriptBaseline.Regions), deadline.Token);
         await entered.Task.WaitAsync(deadline.Token);
+        var heldSelection = session.CaptureTranscriptInput();
+        Assert.Equal(OpenCodeCompactionRegionBodyStatus.Loading, heldSelection.SelectedRegion.Status);
+        Assert.Empty(heldSelection.SelectedRegion.Rows);
+        Assert.Equal("msg_compact", Assert.Single(heldSelection.Messages).Id);
         var data = NativeWire.Data("msg_old"); data["id"] = "call_old";
         data["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "late tool" });
         await UntilEvent(session, fixture, NativeWire.Event("session.tool.success", data, sequence), deadline.Token);
         release.TrySetResult(); await selected;
+        var completeSelection = session.CaptureTranscriptInput();
+        Assert.Equal(OpenCodeCompactionRegionBodyStatus.Complete, completeSelection.SelectedRegion.Status);
+        Assert.Equal(heldSelection.SelectedRegion.Descriptor, completeSelection.SelectedRegion.Descriptor);
+        Assert.Equal("msg_compact", Assert.Single(completeSelection.Messages).Id);
+        Assert.Empty(heldSelection.SelectedRegion.Rows);
         Assert.Equal("msg_compact", Assert.Single(session.Messages).Id);
         Assert.Equal(expected, Assert.Single(session.SelectedCompactionRegion.Messages.SelectMany(m => m.Parts.OfType<OpenCodeToolMessagePart>())).Summary);
     }
@@ -141,12 +163,18 @@ public sealed class NativeHistoryTests
         await using var session = fixture.Session(); await session.InitializeAsync(deadline.Token);
         session.AttachTranscriptPresentation(this);
         await session.SelectCompactionRegionAsync(Assert.Single(session.TranscriptBaseline.Regions), deadline.Token);
+        var beforeRevert = session.CaptureTranscriptInput();
         async Task Stage(long seq)
         {
             fixture.Transcript = NativeWire.Transcript(seq + 1);
             await UntilEvent(session, fixture, NativeWire.Event("session.revert.staged", new()
             { ["sessionID"] = NativeWire.Session, ["revert"] = new JsonObject { ["messageID"] = "msg_old", ["files"] = new JsonArray() } }, seq), deadline.Token);
             Assert.Empty(session.Messages); Assert.Empty(session.SelectedCompactionRegion.Messages);
+            var staged = session.CaptureTranscriptInput();
+            Assert.Empty(staged.Messages);
+            Assert.Empty(staged.Baseline!.CurrentRows);
+            Assert.Empty(staged.Baseline.Regions);
+            Assert.Empty(staged.SelectedRegion.Messages);
         }
         await Stage(31);
         Assert.Empty(session.PhysicallyRetiredTranscriptOwnerIds);
@@ -158,6 +186,13 @@ public sealed class NativeHistoryTests
         await Stage(34);
         await UntilEvent(session, fixture, NativeWire.Event("session.revert.committed", new() { ["sessionID"] = NativeWire.Session, ["to"] = "msg_old" }, 35), deadline.Token);
         Assert.True(session.PhysicallyRetiredTranscriptOwnerIds.SetEquals(new[] { "msg_old", "msg_compact", "msg_current" }));
+        var retired = session.CaptureTranscriptInput();
+        Assert.Empty(retired.Messages);
+        Assert.Empty(retired.SelectedRegion.Messages);
+        Assert.True(retired.RetiredOwnerIds.SetEquals(["msg_old", "msg_compact", "msg_current"]));
+        Assert.Empty(beforeRevert.RetiredOwnerIds);
+        Assert.Equal(new[] { "msg_compact", "msg_current" }, beforeRevert.Messages.Select(message => message.Id));
+        Assert.Equal(OpenCodeCompactionRegionBodyStatus.Complete, beforeRevert.SelectedRegion.Status);
         await session.StartNewConversationAsync(deadline.Token);
         Assert.Empty(session.PhysicallyRetiredTranscriptOwnerIds);
     }

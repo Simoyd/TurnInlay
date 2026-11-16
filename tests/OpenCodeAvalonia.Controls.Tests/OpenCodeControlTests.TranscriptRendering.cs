@@ -69,7 +69,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             await ((OpenCodeControlViewModel)control.DataContext!).DrainRenderOperationsAsync();
             await WaitForLayoutAsync(2);
@@ -102,7 +102,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var textBlocks = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).ToArray();
@@ -138,7 +138,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var indicator = window.GetVisualDescendants()
@@ -220,7 +220,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
@@ -265,7 +265,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             AssertNoVisibleInlineThinkingIndicator(window);
@@ -305,7 +305,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             AssertNoVisibleInlineThinkingIndicator(window);
 
@@ -345,7 +345,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             Assert.True(HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"));
 
@@ -382,7 +382,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             AssertNoVisibleInlineThinkingIndicator(window);
 
@@ -413,7 +413,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             Assert.True(HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-completed-prompt"));
 
@@ -450,7 +450,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             Assert.True(HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"));
 
@@ -494,7 +494,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             Assert.True(HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-file-prompt"));
@@ -532,7 +532,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             AssertNoVisibleInlineThinkingIndicator(window);
@@ -572,7 +572,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var retryButtons = window.GetVisualDescendants()
@@ -614,7 +614,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var retryButtons = window.GetVisualDescendants()
@@ -701,7 +701,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var userMenu = GetMessageContextMenu(window, "msg-user");
@@ -760,7 +760,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var messageMenu = GetMessageContextMenu(window, "msg-markdown");
@@ -806,7 +806,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var text = AssertVisibleSelectableText(window, "Inspect the repo");
@@ -853,7 +853,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var userText = AssertVisibleSelectableText(window, "Inspect the repo");
@@ -930,7 +930,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var messageMenu = GetMessageContextMenu(window, "msg-markdown");
@@ -1010,7 +1010,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var copyButton = Assert.Single(window.GetVisualDescendants()
@@ -1055,7 +1055,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadViewModelMessages(control));
@@ -1123,7 +1123,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             Assert.Equal(new Thickness(0, 0, 0, 4), ReadResource<Thickness>(control, "OpenCodeControlTranscriptGroupMargin"));
@@ -1193,7 +1193,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             Assert.Equal(new Thickness(0, 0, 0, 4), ReadResource<Thickness>(control, "OpenCodeControlTranscriptGroupMargin"));
@@ -1281,13 +1281,13 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var workingMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessage)), "Working");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
 
             var hiddenMessages = ReadProperty<IEnumerable<object>>(working, "Messages").ToArray();
             Assert.Equal(2, hiddenMessages.Length);
@@ -1350,7 +1350,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
@@ -1393,7 +1393,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var copyButton = Assert.Single(window.GetVisualDescendants()
@@ -1441,7 +1441,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var copyButton = Assert.Single(window.GetVisualDescendants()
@@ -1484,7 +1484,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -1533,7 +1533,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -1640,7 +1640,7 @@ Here is code.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var codeBlock = Assert.Single(window.GetVisualDescendants()
@@ -1717,7 +1717,7 @@ Following paragraph carries BoundaryParagraphToken.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var expectedIslandText = string.Join("\n", [
@@ -1811,7 +1811,7 @@ Following paragraph carries BoundaryParagraphToken.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(5);
 
             var heading = Assert.Single(window.GetVisualDescendants()
@@ -1854,7 +1854,7 @@ Safe paragraph.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var safeIslandText = string.Join("\n", [
@@ -1898,7 +1898,7 @@ Safe paragraph.
             };
 
             markdownWindow.Show();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(markdownControl);
 
             var transcriptTextBubble = Assert.Single(markdownWindow.GetVisualDescendants()
                 .OfType<Border>()
@@ -1946,7 +1946,7 @@ Safe paragraph.
             };
 
             toolWindow.Show();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(toolControl);
 
             var toolToggle = FindToolDetailToggle(toolWindow, "Bash");
             Assert.NotNull(toolToggle);
@@ -1998,7 +1998,7 @@ Safe paragraph.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var codeBlock = Assert.Single(window.GetVisualDescendants()
@@ -2092,7 +2092,7 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcriptPadding = ReadResource<Thickness>(control, "OpenCodeControlTranscriptTextPadding");
@@ -2187,7 +2187,7 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcriptPadding = ReadResource<Thickness>(control, "OpenCodeControlTranscriptTextPadding");
@@ -2276,6 +2276,7 @@ Safe paragraph.
                     allowMonitorChildSessionApprovalActions: false,
                     fixedHeaderTitle: null);
 
+                await viewModel.DrainRenderOperationsAsync();
                 var message = Assert.Single(viewModel.Messages);
                 var blockKinds = ReadBlockKinds(message);
 
@@ -2365,7 +2366,7 @@ Safe paragraph.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -2501,7 +2502,7 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -2564,7 +2565,7 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 520, Height = 520, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
@@ -2610,7 +2611,7 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadViewModelMessages(control));
@@ -2640,7 +2641,7 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadViewModelMessages(control));
@@ -2669,12 +2670,12 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
 
             await fakeSession.CancelAsync();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
 
             var message = Assert.Single(ReadViewModelMessages(control));
             var block = Assert.Single(ReadTranscriptBlocks(message));
@@ -2702,12 +2703,12 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
 
             fakeSession.AppendAssistantMessage("msg-next", "Future response");
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(2, messages.Length);
@@ -2739,6 +2740,8 @@ Safe paragraph.
             };
 
             window.Show();
+            await WaitForTranscriptAsync(approvalControl);
+            await WaitForTranscriptAsync(questionControl);
             await WaitForLayoutAsync(4);
 
             Assert.True(approvalControl.FindControl<Border>("ApprovalCard")!.IsVisible);
@@ -2770,7 +2773,7 @@ Safe paragraph.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -2825,7 +2828,7 @@ Safe paragraph.
             var invokedActions = new List<string>();
             control.MessageInvoked += (_, args) => invokedActions.Add(args.Action);
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ToolDetailToggleButton" && button.IsEffectivelyVisible)
@@ -3043,7 +3046,7 @@ Safe paragraph.
                 Content = host,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -3105,7 +3108,7 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
 
             var initialMessage = Assert.Single(ReadViewModelMessages(control));
@@ -3169,7 +3172,7 @@ Safe paragraph.
             };
 
             exportWindow.Show();
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(exportControl);
 
             var toolToggle = FindToolDetailToggle(exportWindow, "bash");
             Assert.NotNull(toolToggle);
@@ -3201,7 +3204,7 @@ Safe paragraph.
 
             importWindow.Show();
             await importControl.ImportSessionSnapshotAsync(snapshot);
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(importControl);
 
             var importedToggle = FindToolDetailToggle(importWindow, "bash");
             Assert.NotNull(importedToggle);
@@ -3238,7 +3241,7 @@ Safe paragraph.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var toolToggle = FindToolDetailToggle(window, "bash");
@@ -3269,7 +3272,7 @@ Safe paragraph.
             };
 
             await Assert.ThrowsAsync<InvalidDataException>(() => control.ImportSessionSnapshotAsync(snapshot));
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
 
             message = Assert.Single(ReadViewModelMessages(control));
             toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
@@ -3301,7 +3304,7 @@ Safe paragraph.
 
             control.MessageInvoked += (_, args) => invokedActions.Add(args.Action);
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var copyCodeButton = window.GetVisualDescendants()
@@ -3340,7 +3343,7 @@ Safe paragraph.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             await ((OpenCodeControlViewModel)control.DataContext!).DrainRenderOperationsAsync();
             await WaitForLayoutAsync(2);
@@ -3383,7 +3386,7 @@ Safe paragraph.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var codeContentOwner = window.GetVisualDescendants()
@@ -3424,7 +3427,7 @@ Safe paragraph.
             control.ExternalOpenRequested += (_, args) => raisedRequest = args.Request;
             control.MessageInvoked += (_, args) => invoked = args;
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             await Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DrainRenderOperationsAsync();
@@ -3472,7 +3475,7 @@ Safe paragraph.
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var visibleButtons = window.GetVisualDescendants()
@@ -3515,7 +3518,7 @@ Safe paragraph.
 
             control.ExternalOpenRequested += (_, args) => raised = args;
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             await Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DrainRenderOperationsAsync();
@@ -3563,7 +3566,7 @@ Safe paragraph.
             var defaultOpens = CaptureDefaultExternalOpens(control);
             control.ExternalOpenRequested += (_, args) => raised.Add(args);
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var richOwner = Assert.Single(window.GetVisualDescendants()
@@ -3619,7 +3622,7 @@ Safe paragraph.
             var raised = new List<OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs>();
             control.ExternalOpenRequested += (_, args) => raised.Add(args);
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var richOwner = Assert.Single(window.GetVisualDescendants()
@@ -3694,7 +3697,7 @@ Safe paragraph.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var richOwner = Assert.Single(window.GetVisualDescendants()
@@ -3787,7 +3790,7 @@ Safe paragraph.
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var richOwner = Assert.Single(window.GetVisualDescendants()
@@ -3862,7 +3865,7 @@ Safe paragraph.
             };
             var defaultOpens = CaptureDefaultExternalOpens(control);
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             await Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DrainRenderOperationsAsync();
@@ -3958,7 +3961,7 @@ Safe paragraph.
             };
             var defaultOpens = CaptureDefaultExternalOpens(control);
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var richOwner = Assert.Single(window.GetVisualDescendants()
@@ -4146,7 +4149,7 @@ Safe paragraph.
 
             control.ExternalOpenRequested += (_, args) => raised = args;
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             await Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DrainRenderOperationsAsync();
@@ -4204,7 +4207,7 @@ Safe paragraph.
             var defaultOpens = CaptureDefaultExternalOpens(control);
             control.ExternalOpenRequested += (_, args) => requests.Add(args.Request);
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             var toolToggle = FindToolDetailToggle(window, "bash");
             Assert.NotNull(toolToggle);

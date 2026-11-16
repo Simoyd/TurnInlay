@@ -25,7 +25,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 360, Height = 700, Content = control };
             try
             {
-                window.Show();
+                window.Show(); await WaitForTranscriptAsync(control);
                 await WaitForLayoutAsync(4);
                 var toggle = control.GetVisualDescendants().OfType<Button>().Last(button => button.Name == "ReasoningDetailToggleButton" && button.IsEffectivelyVisible);
                 Assert.True(toggle.Focus());
@@ -71,7 +71,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 360, Height = 480, Content = control };
             try
             {
-                window.Show();
+                window.Show(); await WaitForTranscriptAsync(control);
                 await WaitForLayoutAsync(4);
                 var scroll = control.FindControl<ScrollViewer>("TranscriptScrollViewer")!;
                 await WaitUntilAsync(() => IsAtScrollBottom(scroll), TimeSpan.FromSeconds(2));
@@ -126,6 +126,7 @@ public sealed partial class OpenCodeControlTests
             try
             {
                 var renderA = await renderer.WaitForStartAsync("# retry A");
+                await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 2, TimeSpan.FromSeconds(2));
                 var attempts = ReadViewModelMessages(control).ToArray();
                 Assert.Equal(2, attempts.Length);
                 var slotId = ReadProperty<string>(attempts[1], "Id");
@@ -176,7 +177,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 360, Height = 700, Content = control };
             try
             {
-                window.Show();
+                window.Show(); await WaitForTranscriptAsync(control);
                 await WaitForLayoutAsync(4);
                 var summary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(Assert.Single(ReadViewModelMessages(control)))), "CompactionSummary");
                 InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = summary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -229,13 +230,13 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = width, Height = 700, Content = control };
             try
             {
-                window.Show();
+                window.Show(); await WaitForTranscriptAsync(control);
                 await WaitForLayoutAsync(4);
                 var messages = ReadViewModelMessages(control).ToArray();
                 Assert.Equal(3, messages.Length);
                 var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
                 InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-                await WaitForLayoutAsync(2);
+                await WaitForTranscriptAsync(control);
                 var attempts = ReadProperty<IEnumerable<object>>(working, "Messages").ToArray();
                 Assert.Equal(2, attempts.Length);
                 var first = attempts[0];

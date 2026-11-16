@@ -26,6 +26,11 @@ internal sealed record OpenCodeTranscriptProjectionData(
     IReadOnlySet<string> Owners,
     IReadOnlyDictionary<string, OpenCodeMessage> Sources);
 
+// Immutable owner-bound text data, held by one preparation batch, not a cache of
+// mutable adapters. Binding and selection-island grouping are pure worker work.
+internal sealed record OpenCodePreparedMarkdownData(OpenCodeMarkdownParseResult Parsed,
+    IReadOnlyList<OpenCodeTextBlockViewItem> Blocks, IReadOnlyList<OpenCodeTextBlockViewItem> Rendered);
+
 // Background-only pure transforms. Runtime facts and local demand are captured before
 // entry; this owner never consults a live session, binding, dispatcher or visual tree.
 internal static class OpenCodeTranscriptPreparation
@@ -40,11 +45,17 @@ internal static class OpenCodeTranscriptPreparation
         var finals = OpenCodeTranscriptProjection.GetFinalOutputMessageIds(input);
         var options = OpenCodeMessageRenderOptions.Create(input.Capabilities, toggles, diagnostics, finals) with
         {
-            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(input, current.Concat(selected).ToArray(),
+            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(input, current,
                 toggles.ShowTaskProgress && input.Capabilities.SupportsTaskProgress, tasks),
         };
+        var historicalOptions = options with
+        {
+            // A current and historical presentation of the same canonical tool is
+            // not a duplicate tool owner. Historical todos never borrow live state.
+            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(input, selected, false, tasks),
+        };
         var suppress = OpenCodeControlViewModel.ResolveLiveEmptyAssistantNoticeSuppressionMessageId(current, input.State);
-        var streaming = OpenCodeControlViewModel.ResolveStreamingMarkdownMessageId(current, input.State, options);
+        var streaming = OpenCodeControlViewModel.ResolveLiveTranscriptMessageId(current, input.State, options);
         var nodes = current.Select(message => Node(message, options, historical: false)).ToArray();
         return new(input, demand, current, nodes, tasks,
             OpenCodeTranscriptProjection.GetProjectionPresentationOwnerIds(input, current), SourceInventory(input));
@@ -72,9 +83,7 @@ internal static class OpenCodeTranscriptPreparation
             var suppressEmpty = source.Id == suppress || historical && source.Metadata.IsSummaryMessage;
             var description = describe(source, rowOptions, suppressEmpty, isStreaming);
             return new(description, rowOptions, suppressEmpty, isStreaming, expanded, selectedBody,
-                children.Select(child => Node(child,
-                    selectedBody ? rowOptions with { AllowGranularActions = false } : rowOptions,
-                    historical || selectedBody)).ToArray());
+                children.Select(child => Node(child, selectedBody ? historicalOptions : rowOptions, historical || selectedBody)).ToArray());
         }
     }
 

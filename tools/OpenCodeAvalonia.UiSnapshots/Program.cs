@@ -382,6 +382,8 @@ internal static class SnapshotTargetCatalog
             new("control-pending-reply-light", "Held approval response in the existing card, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PendingReplyLight)),
             new("control-pending-reply-dark", "Held approval response in the existing card, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PendingReplyDark)),
             new("control-working-collapsed-light", "One Working region, latest answer and independent background work, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.WorkingCollapsedLight)),
+            new("control-transcript-loading-light", "Real preparation commit held with pane-local loading and an enabled composer, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.TranscriptLoadingLight)),
+            new("control-transcript-loading-dark", "Real preparation commit held with pane-local loading and an enabled composer, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.TranscriptLoadingDark)),
             new("control-working-collapsed-dark", "One Working region, latest answer and independent background work, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.WorkingCollapsedDark)),
             new("control-working-expanded-light", "Superseded answer and native notices inside the existing Working disclosure, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.WorkingExpandedLight)),
             new("control-working-expanded-dark", "Superseded answer and native notices inside the existing Working disclosure, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.WorkingExpandedDark)),
@@ -439,6 +441,8 @@ internal enum ControlFixtureKind
     PhaseOneFeedbackDark,
     PendingReplyLight,
     PendingReplyDark,
+    TranscriptLoadingLight,
+    TranscriptLoadingDark,
     WorkingCollapsedLight,
     WorkingCollapsedDark,
     WorkingExpandedLight,
@@ -456,6 +460,9 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
     private readonly SnapshotFakeSession _session;
     private readonly ControlFixtureKind _kind;
     private readonly OpenCodeControl _control;
+    private readonly TaskCompletionSource _commitEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _releaseCommit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Delegate? _originalCommit;
 
     private ControlSnapshotScene(SnapshotFakeSession session, ControlFixtureKind kind)
     {
@@ -466,17 +473,61 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             HeaderTitle = "Vision Fixture",
             Session = session,
         };
+        if (kind is ControlFixtureKind.TranscriptLoadingLight or ControlFixtureKind.TranscriptLoadingDark)
+        {
+            // The existing internal presenter boundary is held only by this
+            // synthetic scene; product readiness is not set or simulated here.
+            var vm = _control.DataContext!;
+            var property = vm.GetType().GetProperty("CommitTranscriptPresentationAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            _originalCommit = (Delegate)property.GetValue(vm)!;
+            var parameters = property.PropertyType.GenericTypeArguments.Take(4)
+                .Select((type, index) => System.Linq.Expressions.Expression.Parameter(type, "p" + index)).ToArray();
+            var call = System.Linq.Expressions.Expression.Call(System.Linq.Expressions.Expression.Constant(this),
+                typeof(ControlSnapshotScene).GetMethod(nameof(HoldCommitAsync), BindingFlags.Instance | BindingFlags.NonPublic)!,
+                System.Linq.Expressions.Expression.Convert(parameters[0], typeof(object)),
+                System.Linq.Expressions.Expression.Convert(parameters[1], typeof(object)), parameters[2], parameters[3]);
+            property.SetValue(vm, System.Linq.Expressions.Expression.Lambda(property.PropertyType, call, parameters).Compile());
+        }
     }
 
     public Control Root => _control;
 
     public static ControlSnapshotScene Create(ControlFixtureKind kind)
     {
-        return new ControlSnapshotScene(SnapshotFakeSession.Create(kind), kind);
+        var fixture = kind is ControlFixtureKind.TranscriptLoadingLight or ControlFixtureKind.TranscriptLoadingDark
+            ? ControlFixtureKind.WorkingCollapsedLight : kind;
+        return new ControlSnapshotScene(SnapshotFakeSession.Create(fixture), kind);
+    }
+
+    private async Task HoldCommitAsync(object lifetime, object scope, Action expose, CancellationToken cancellationToken)
+    {
+        _commitEntered.TrySetResult();
+        await _releaseCommit.Task.WaitAsync(cancellationToken);
+        await (Task)_originalCommit!.DynamicInvoke(lifetime, scope, expose, cancellationToken)!;
+    }
+
+    private async Task WaitForPreparedTranscriptAsync()
+    {
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.SystemIdle);
+        var vm = _control.DataContext!;
+        await (Task)vm.GetType().GetMethod("DrainRenderOperationsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(vm, null)!;
+        await Program.PumpRenderedFrameAsync(2);
     }
 
     public async Task<PopupProof> PrepareAsync(Window window)
     {
+        if (_kind is ControlFixtureKind.TranscriptLoadingLight or ControlFixtureKind.TranscriptLoadingDark)
+        {
+            window.RequestedThemeVariant = _kind == ControlFixtureKind.TranscriptLoadingDark
+                ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+            await _commitEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Program.PumpRenderedFrameAsync(2);
+            if (!_control.FindControl<TextBlock>("TranscriptPreparationStatus")!.IsEffectivelyVisible
+                || !_control.FindControl<TextBox>("ComposerTextBox")!.IsEffectivelyEnabled)
+                return PopupProof.Failed("The held preparation did not preserve local loading and composer availability.");
+            return PopupProof.NotApplicable;
+        }
+        await WaitForPreparedTranscriptAsync();
         if (_kind is ControlFixtureKind.WorkingCollapsedLight or ControlFixtureKind.WorkingCollapsedDark
             or ControlFixtureKind.WorkingExpandedLight or ControlFixtureKind.WorkingExpandedDark)
         {
@@ -487,7 +538,7 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             {
                 working.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 working.Focus(NavigationMethod.Tab);
-                await Program.PumpRenderedFrameAsync(2);
+                await WaitForPreparedTranscriptAsync();
             }
             _control.FindControl<ScrollViewer>("TranscriptScrollViewer")!.Offset = default;
             return PopupProof.NotApplicable;
@@ -507,10 +558,10 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             window.RequestedThemeVariant = _kind == ControlFixtureKind.PhaseOneSelectedDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
             var compact = _control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CompactionSummaryToggleButton" && b.IsEffectivelyVisible);
             compact.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Program.PumpRenderedFrameAsync(3);
+            await WaitForPreparedTranscriptAsync();
             var group = _control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "WorkingDetailToggleButton" && b.IsEffectivelyVisible);
             group.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Program.PumpRenderedFrameAsync(2);
+            await WaitForPreparedTranscriptAsync();
             var notice = _control.GetVisualDescendants().OfType<Button>().First(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible);
             notice.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             notice.Focus(NavigationMethod.Tab);
@@ -794,6 +845,7 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
     public async ValueTask DisposeAsync()
     {
+        _releaseCommit.TrySetResult();
         _session.PendingReplyRelease?.TrySetResult();
         await _control.ResetAsync();
         await _session.DisposeAsync();

@@ -31,7 +31,7 @@ public sealed partial class OpenCodeControlTests
             }
             var control = new OpenCodeControl { Session = session };
             var window = new Window { Width = 900, Height = 700, Content = control };
-            window.Show(); await WaitForLayoutAsync(4);
+            window.Show(); await WaitForTranscriptAsync(control);
             if (selected)
             {
                 var summary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(ReadViewModelMessages(control).First())), "CompactionSummary");
@@ -41,7 +41,7 @@ public sealed partial class OpenCodeControlTests
             var group = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "WorkingDetailToggleButton" && b.IsEffectivelyVisible);
             Assert.Contains("Loaded 2 instruction files", group.GetVisualDescendants().OfType<TextBlock>().Select(b => b.Text));
             group.Focus(); window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-            await WaitForLayoutAsync(4);
+            await WaitForTranscriptAsync(control);
             var toggles = window.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible).ToArray();
             Assert.Equal(3, toggles.Length);
             Assert.Equal(new[] { "notice-one", "notice-two", "notice-three" }, toggles.Select(b => ((OpenCodeGeneratedContextViewItem)b.CommandParameter!).MessageId));
@@ -110,12 +110,12 @@ public sealed partial class OpenCodeControlTests
             var copies = new List<string>();
             try
             {
-                window.Show(); await WaitForLayoutAsync(4);
+                window.Show(); await WaitForTranscriptAsync(control);
                 if (selected)
                 {
                     var summary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(ReadViewModelMessages(control).First())), "CompactionSummary");
                     InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = summary }, new RoutedEventArgs(Button.ClickEvent));
-                    await WaitForLayoutAsync(4);
+                    await WaitForTranscriptAsync(control);
                 }
                 if (tool)
                 {
@@ -175,7 +175,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = session };
             var opens = CaptureDefaultExternalOpens(control);
             var window = new Window { Width = 900, Height = 700, Content = control };
-            window.Show(); await WaitForLayoutAsync(4);
+            window.Show(); await WaitForTranscriptAsync(control);
             var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "FilePartBlock" && b.IsEffectivelyVisible);
             var before = Directory.GetDirectories(Path.GetTempPath(), "opencode-attachment-*").Order().ToArray();
             Assert.Equal("Attachment", ((OpenCodeExternalTargetViewItem)button.CommandParameter!).DisplayName);

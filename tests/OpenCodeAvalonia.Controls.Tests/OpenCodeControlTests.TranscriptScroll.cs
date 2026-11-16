@@ -44,7 +44,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -194,7 +194,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -323,7 +323,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
             fakeSession.UpdateTailText(CreateMultilineText("diagnostic tail", 70));
             var publicationWait = System.Diagnostics.Stopwatch.StartNew();
@@ -419,7 +419,7 @@ const shortLine = 1;
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 760, Height = 500, Content = control };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
             var scrollViewer = GetTranscriptScrollViewer(control);
             await UserScrollToAsync(control, scrollViewer, 0, settle: true);
@@ -469,7 +469,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -654,7 +654,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -723,7 +723,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -821,7 +821,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -871,7 +871,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -917,7 +917,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(6);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -976,7 +976,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitUntilAsync(
                 () => ReadViewModelMessages(control).Any(message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds(2));
@@ -1031,7 +1031,7 @@ const shortLine = 1;
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -1079,7 +1079,7 @@ Folders in the parent directory
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -1144,7 +1144,7 @@ Folders in the parent directory
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(4);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -1165,11 +1165,11 @@ Folders in the parent directory
             var extentBeforeExpansion = scrollViewer.Extent.Height;
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = reasoning }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await WaitForLayoutAsync(6);
+            await WaitForTranscriptAsync(control);
 
             Assert.True(ReadProperty<bool>(reasoning, "IsExpanded"));
             fakeSession.AppendAssistantMessage("msg-after-reasoning-inspection", CreateMultilineText("new output while reasoning is open", 30));
-            await WaitForLayoutAsync(6);
+            await WaitForTranscriptAsync(control);
 
             Assert.False(IsAtScrollBottom(scrollViewer), $"Expected reasoning inspection to pause bottom-follow instead of snapping to later output. BeforeOffset={offsetBeforeExpansion}, BeforeExtent={extentBeforeExpansion}, Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
@@ -1198,7 +1198,7 @@ Folders in the parent directory
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(8);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -1251,7 +1251,7 @@ Folders in the parent directory
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForInitialTranscriptFollowAsync();
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -1303,7 +1303,7 @@ Folders in the parent directory
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForInitialTranscriptFollowAsync();
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -1350,7 +1350,7 @@ Folders in the parent directory
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(8);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -1420,7 +1420,7 @@ Folders in the parent directory
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(8);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -1478,7 +1478,7 @@ Folders in the parent directory
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(8);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
@@ -1531,7 +1531,7 @@ Bottom code block
                 Content = control,
             };
 
-            window.Show();
+            window.Show(); await WaitForTranscriptAsync(control);
             await WaitForLayoutAsync(8);
 
             var scrollViewer = GetTranscriptScrollViewer(control);

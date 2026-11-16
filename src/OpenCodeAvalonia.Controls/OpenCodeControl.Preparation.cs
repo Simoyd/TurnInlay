@@ -15,7 +15,7 @@ public partial class OpenCodeControl
         else if (_transcriptPresentationLifetime is null) TranscriptCommitGate.IsCommitted = false;
     }
 
-    private async Task CommitPreparedTranscriptPresentationAsync(OpenCodeControlPresentationLifetime lifetime, Action exposeDetails, CancellationToken cancellationToken)
+    private async Task CommitPreparedTranscriptPresentationAsync(OpenCodeControlPresentationLifetime lifetime, OpenCodeControlSyncScope scope, Action exposeDetails, CancellationToken cancellationToken)
     {
         // Normal layout at the actual mounted width, never UpdateLayout/forced loops.
         // Each handoff runs below Input and re-reads current viewport intent.
@@ -37,6 +37,8 @@ public partial class OpenCodeControl
             else RestoreTranscriptViewportAnchorIfNeeded(captureAfterRestore: true);
             exposeDetails();
             TranscriptCommitGate.IsCommitted = true;
+            RecordControlPresentationDiagnosticEvent("sync-applied", scope);
+            QueueRenderPriorityPresentationDiagnostic(scope, lifetime);
             _preparedTranscriptFocusRestore?.Invoke();
             _preparedTranscriptFocusRestore = null;
             ReleaseRetiredTranscriptContainers();

@@ -9,17 +9,19 @@ internal sealed partial class OpenCodeControlViewModel
 {
     private sealed record PreparationRequest(IOpenCodeSession Session, OpenCodeTranscriptInput Input,
         OpenCodeControlPresentationLifetime Lifetime, OpenCodeTranscriptDemand Demand,
-        OpenCodeFeatureToggles Toggles, bool Diagnostics, long Generation, long DataEpoch);
+        OpenCodeFeatureToggles Toggles, bool Diagnostics, long Generation, long DataEpoch, OpenCodeControlSyncScope Scope);
 
     private readonly object _preparationGate = new();
     private readonly HashSet<Task> _preparationOperations = [];
     private PreparationRequest? _pendingPreparation;
+    private TaskCompletionSource? _pendingPreparationCompletion;
     private PreparationRequest? _latestPreparationRequest;
     private OpenCodeTranscriptInput? _latestTranscriptInput;
     private IReadOnlyDictionary<string, OpenCodeMessage> _latestSourceInventory = new Dictionary<string, OpenCodeMessage>();
     private CancellationTokenSource? _preparationCancellation;
     private Task? _currentPreparation;
     private PreparationRequest? _pendingLivePreparation;
+    private TaskCompletionSource? _pendingLivePreparationCompletion;
     private Task? _currentLivePreparation;
     private long _preparationGeneration;
     private bool _isTranscriptPreparing;
@@ -31,7 +33,7 @@ internal sealed partial class OpenCodeControlViewModel
     public bool IsTranscriptPreparing => _isTranscriptPreparing;
     internal string? FocusedTranscriptMessageId { get; set; }
     internal Action<bool>? TranscriptPreparationStateChanged { get; set; }
-    internal Func<OpenCodeControlPresentationLifetime, Action, CancellationToken, Task>? CommitTranscriptPresentationAsync { get; set; }
+    internal Func<OpenCodeControlPresentationLifetime, OpenCodeControlSyncScope, Action, CancellationToken, Task>? CommitTranscriptPresentationAsync { get; set; }
     internal Action<Exception>? TranscriptPreparationFailed { get; set; }
 
     private void SetTranscriptPreparing(bool value)
@@ -42,12 +44,13 @@ internal sealed partial class OpenCodeControlViewModel
 
     // UI thread required. Capture facts and local intent; no projection, parse or
     // bindable-child construction is allowed on this entry path.
-    private void RequestTranscriptPreparation(IOpenCodeSession session, OpenCodeFeatureToggles toggles, bool diagnostics)
+    private void RequestTranscriptPreparation(IOpenCodeSession session, OpenCodeFeatureToggles toggles, bool diagnostics, OpenCodeControlSyncScope scope)
     {
         if (_streamingMarkdownPresentationLifetime is not { } lifetime || !ReferenceEquals(lifetime.Session, session)) return;
         var input = session.CaptureTranscriptInput();
         if (_latestPreparationRequest is { } old && (old.Input.SessionId != input.SessionId
-            || old.Toggles != toggles || old.Diagnostics != diagnostics || !ReferenceEquals(old.Lifetime, lifetime)))
+            || old.Input.Capabilities != input.Capabilities || old.Toggles != toggles
+            || old.Diagnostics != diagnostics || !ReferenceEquals(old.Lifetime, lifetime)))
         {
             CancelTranscriptPreparation(clearPending: true);
             _acceptedMarkdownDemand.Clear();
@@ -64,18 +67,20 @@ internal sealed partial class OpenCodeControlViewModel
         RevokeRemovedTranscriptSources(input);
         var expansion = _detailExpansionOverrides.ToDictionary(pair => pair.Key, pair => pair.Value.IsExpanded, StringComparer.Ordinal);
         foreach (var detail in Messages.SelectMany(EnumerateExpandableTranscriptDetails))
-            if (detail is not OpenCodeCompactionSummaryViewItem) expansion[detail.ExpansionKey] = detail.IsExpanded;
+            if (detail is not OpenCodeCompactionSummaryViewItem && detail.HasOperatorExpansionState)
+                expansion[detail.ExpansionKey] = detail.IsExpanded;
         var selectedMarker = Messages.SelectMany(message => message.Blocks).Select(block => block.CompactionSummary)
             .FirstOrDefault(summary => summary?.IsExpanded == true && summary.CanRecall)?.Descriptor?.MarkerId;
         var mounted = Messages.SelectMany(message => EnumeratePresentedMessages([message]))
-            .Where(message => message.HasRenderState).GroupBy(message => message.Id, StringComparer.Ordinal)
+            .Where(message => message.HasRenderState && !message.IsPresentationPreparing).GroupBy(message => message.Id, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First().RenderFingerprint, StringComparer.Ordinal);
         var demand = new OpenCodeTranscriptDemand(expansion, selectedMarker, FocusedTranscriptMessageId, mounted);
         long dataEpoch;
         lock (_renderDataGate) dataEpoch = _renderDataEpoch;
-        var request = new PreparationRequest(session, input, lifetime, demand, toggles, diagnostics, _preparationGeneration, dataEpoch);
-        _latestPreparationRequest = _pendingPreparation = request;
-        _pendingLivePreparation = request;
+        var request = new PreparationRequest(session, input, lifetime, demand, toggles, diagnostics, _preparationGeneration, dataEpoch, scope);
+        _latestPreparationRequest = request;
+        QueuePreparation(request, live: false);
+        QueuePreparation(request, live: true);
         if (Messages.Count == 0) SetTranscriptPreparing(true);
         StartPreparationIfNeeded();
         StartLivePreparationIfNeeded();
@@ -160,9 +165,9 @@ internal sealed partial class OpenCodeControlViewModel
         if (_currentPreparation is not null || _pendingPreparation is not { } request) return;
         _pendingPreparation = null;
         var cancellation = _preparationCancellation = new();
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = _pendingPreparationCompletion!;
+        _pendingPreparationCompletion = null;
         _currentPreparation = completion.Task;
-        lock (_preparationGate) _preparationOperations.Add(completion.Task);
         _ = RunPreparationAsync(request, cancellation, completion);
     }
 
@@ -170,8 +175,9 @@ internal sealed partial class OpenCodeControlViewModel
     {
         // This dictionary is temporary batch ownership, not another retention cache.
         // Eviction while a large cold scope is preparing cannot restart earlier work.
-        var prepared = new Dictionary<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult>();
+        var prepared = new Dictionary<OpenCodeMarkdownRenderRequest, OpenCodePreparedMarkdownData>();
         var token = cancellation.Token;
+        TaskCompletionSource? coalescedCompletion = null;
         try
         {
             var projection = await ProjectAsync(request).ConfigureAwait(false);
@@ -180,8 +186,15 @@ internal sealed partial class OpenCodeControlViewModel
             // history already prepared. Live text never participates in settled waits.
             var pending = await request.Lifetime.Dispatcher.InvokeAsync(() =>
             {
+                // Cancellation may have queued a fresh generation while this
+                // worker was returning from PrepareAsync. The retired worker
+                // must not consume and settle that new generation's pending input.
+                token.ThrowIfCancellationRequested();
+                if (!IsCurrentPreparation(request)) throw new OperationCanceledException();
                 var next = _pendingPreparation;
                 _pendingPreparation = null;
+                coalescedCompletion = _pendingPreparationCompletion;
+                _pendingPreparationCompletion = null;
                 return next;
             }, DispatcherPriority.Background);
             if (pending is not null)
@@ -216,8 +229,8 @@ internal sealed partial class OpenCodeControlViewModel
                     _currentPreparation = null;
                 }
                 cancellation.Dispose();
-                lock (_preparationGate) _preparationOperations.Remove(completion.Task);
-                completion.TrySetResult();
+                CompletePreparation(completion);
+                CompletePreparation(coalescedCompletion);
                 StartPreparationIfNeeded();
             }, DispatcherPriority.Background);
         }
@@ -236,22 +249,9 @@ internal sealed partial class OpenCodeControlViewModel
             await captured.Lifetime.Dispatcher.InvokeAsync(() =>
             {
                 if (!IsCurrentPreparation(captured)) throw new OperationCanceledException();
-                var sources = projection.Sources;
-                var latestSources = _latestSourceInventory;
                 foreach (var node in OpenCodeTranscriptPreparation.EnumerateNodes(projection.Nodes))
                 {
                     var source = node.Description.Source;
-                    var canonicalId = source.Parts.FirstOrDefault() is OpenCodeRetrySegmentMessagePart retry ? retry.Source.Id : source.Id;
-                    if (sources.TryGetValue(canonicalId, out var canonical)
-                        && latestSources.TryGetValue(canonicalId, out var latest) && HaveSameTextDependencies(canonical, latest))
-                    {
-                        _acceptedMarkdownSources[canonicalId] = canonical;
-                        foreach (var markdown in node.Description.Markdown)
-                        {
-                            _acceptedMarkdownDemand[(markdown.MessageId, markdown.BlockOrdinal)] = markdown.Markdown;
-                            _markdownDemandOwners[(markdown.MessageId, markdown.BlockOrdinal)] = canonicalId;
-                        }
-                    }
                     if (node.SelectedBody)
                     {
                         var summary = GetMessage(source.Id)?.Blocks.Select(block => block.CompactionSummary).FirstOrDefault(detail => detail is not null);
@@ -268,19 +268,25 @@ internal sealed partial class OpenCodeControlViewModel
                 foreach (var markdown in node.Description.Markdown)
                 {
                     if (prepared.ContainsKey(markdown)) continue;
-                    if (node.Streaming)
-                    {
-                        // The independently yielding progressive scope owns new live
-                        // requests; a held settled batch cannot move its slot backwards.
-                        prepared[markdown] = TryGetMarkdown(markdown, out var accepted) ? accepted : OpenCodeMarkdownRenderer.EmptyResult;
-                        continue;
-                    }
+                    // Only the progressive scope owns a live adapter. A settled
+                    // batch must never overwrite its accepted rendering with an
+                    // earlier snapshot of an empty/pending live parse.
+                    if (node.Streaming) continue;
                     if (!TryGetMarkdown(markdown, out var result))
                     {
                         result = await _streamingMarkdownRenderCoordinator.PrepareAsync(markdown, captured.Lifetime, token).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
                     }
-                    prepared[markdown] = result;
+                    PrepareText(result);
+
+                    void PrepareText(OpenCodeMarkdownParseResult parsed)
+                    {
+                        var source = node.Description.Source;
+                        var owner = source.Parts.FirstOrDefault() is OpenCodeRetrySegmentMessagePart retry ? retry.Source.Id : source.Id;
+                        var blocks = parsed.Bind(owner);
+                        if (!node.Options.AllowGranularActions) blocks = blocks.Select(block => block.WithoutGranularActions()).ToArray();
+                        prepared[markdown] = new(parsed, blocks, OpenCodeTextBlockViewItem.CreateSelectableRenderBlocks(blocks));
+                    }
                 }
             }
         }
@@ -304,7 +310,7 @@ internal sealed partial class OpenCodeControlViewModel
     }
 
     private async Task PublishPreparedTranscriptAsync(PreparationRequest request, OpenCodeTranscriptProjectionData projection,
-        IReadOnlyDictionary<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult> prepared, CancellationToken token)
+        IReadOnlyDictionary<OpenCodeMarkdownRenderRequest, OpenCodePreparedMarkdownData> prepared, CancellationToken token)
     {
         var dispatcher = request.Lifetime.Dispatcher;
         var watch = Stopwatch.StartNew();
@@ -314,6 +320,9 @@ internal sealed partial class OpenCodeControlViewModel
             .GroupBy(message => message.Id, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal), DispatcherPriority.Background);
         string? beforeTailId = null;
         int? beforeTailFingerprint = null;
+        OpenCodeTranscriptInput cacheInput = null!;
+        IReadOnlyDictionary<string, OpenCodeMessage> cacheSources = null!;
+        long cacheEpoch = 0;
         var nextIds = projection.Nodes.Select(node => node.Description.Source.Id).ToHashSet(StringComparer.Ordinal);
         await OnUi(() =>
         {
@@ -321,29 +330,37 @@ internal sealed partial class OpenCodeControlViewModel
             beforeTailFingerprint = Messages.LastOrDefault()?.RenderFingerprint;
             var inventory = _latestSourceInventory;
             if (projection.Nodes.Any(node => !SourceIsAvailable(node.Description.Source, _latestTranscriptInput!, inventory))) throw new OperationCanceledException();
-            foreach (var (markdown, result) in prepared)
-                if (_acceptedMarkdownDemand.GetValueOrDefault((markdown.MessageId, markdown.BlockOrdinal)) == markdown.Markdown
-                    && !ReferenceEquals(result, OpenCodeMarkdownRenderer.EmptyResult))
-                    CacheMarkdownParseResult(markdown.MessageId, markdown.Markdown, result);
-            ReconcileMaterializedPresentationOwners(projection.Input, projection.Current);
+            ReconcileMaterializedPresentationOwners(projection.Current, projection.Owners);
+            cacheInput = _latestTranscriptInput!;
+            cacheSources = inventory;
+            lock (_renderDataGate) cacheEpoch = _renderDataEpoch;
             foreach (var stale in Messages.Where(message => !nextIds.Contains(message.Id)).ToArray())
             { Messages.Remove(stale); _messagesById.Remove(stale.Id); }
         }).ConfigureAwait(false);
+        // Pure validation/accounting of a large prepared batch stays off-thread.
+        // Retirement changes the cache epoch before later inserts can take hold.
+        foreach (var node in OpenCodeTranscriptPreparation.EnumerateNodes(projection.Nodes))
+            if (!node.Streaming && SourceIsAvailable(node.Description.Source, cacheInput, cacheSources, checkText: true))
+                foreach (var markdown in node.Description.Markdown)
+                    if (prepared.TryGetValue(markdown, out var result))
+                        CacheMarkdownParseResult(markdown.MessageId, markdown.Markdown, result.Parsed, cacheEpoch);
 
         for (var index = 0; index < projection.Nodes.Count; index++)
-            await StageNodeAsync(projection.Nodes[index], Messages, index, false).ConfigureAwait(false);
+            if (!projection.Nodes[index].Streaming)
+                await StageNodeAsync(projection.Nodes[index], Messages, index, false).ConfigureAwait(false);
 
         await OnUi(() =>
         {
             var mountedIds = OpenCodeTranscriptPreparation.EnumerateNodes(projection.Nodes).Select(node => node.Description.Source.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var id in _mountedNodes.Keys.Where(id => !mountedIds.Contains(id)).ToArray()) _mountedNodes.Remove(id);
             SyncToolChildSessionNavigationTargets(projection.Tasks, request.Toggles.ShowChildSessions);
+            SyncMessageRuntimeSourceActions(_latestTranscriptInput!.Capabilities);
             SyncInlineThinkingIndicator(transcriptSynced: true);
             _contextTokenCount = ExtractLatestContextTokenCount(projection.Input.Messages);
             RefreshContextSizeText();
             _lastProjectionDiagnostics = BuildProjectionDiagnostics(projection.Input.Messages, projection.Current,
                 projection.Nodes.FirstOrDefault()?.Options ?? default, new());
-            UpdateRenderApplyDiagnostics(projection.Nodes.Count, new(projection.Nodes.Count, changed, projection.Nodes.Count - changed),
+            UpdateRenderApplyDiagnostics(projection.Nodes.Count, new(changed, changed, projection.Nodes.Count - changed),
                 beforeTailId, beforeTailFingerprint, watch.Elapsed.TotalMilliseconds);
         }).ConfigureAwait(false);
         void ExposeDetails()
@@ -355,14 +372,16 @@ internal sealed partial class OpenCodeControlViewModel
                 throw new OperationCanceledException();
             foreach (var expose in exposeDetails) expose();
         }
-        if (CommitTranscriptPresentationAsync is { } commit) await commit(request.Lifetime, ExposeDetails, token).ConfigureAwait(false);
+        if (CommitTranscriptPresentationAsync is { } commit) await commit(request.Lifetime, request.Scope, ExposeDetails, token).ConfigureAwait(false);
         else await OnUi(ExposeDetails).ConfigureAwait(false);
+        Task liveCommit = Task.CompletedTask;
         await OnUi(() =>
         {
             SetTranscriptPreparing(false);
-            _pendingLivePreparation = _latestPreparationRequest;
+            if (_latestPreparationRequest is { } latest) liveCommit = QueuePreparation(latest, live: true);
             StartLivePreparationIfNeeded();
         }).ConfigureAwait(false);
+        await liveCommit.ConfigureAwait(false);
 
         async Task OnUi(Action action)
         {
@@ -380,30 +399,28 @@ internal sealed partial class OpenCodeControlViewModel
             ObservableCollection<OpenCodeMessageViewItem>? children = null;
             OpenCodeWorkingSpanViewItem? working = null;
             OpenCodeCompactionSummaryViewItem? summary = null;
+            var stagedText = new List<(ObservableCollection<OpenCodeTextBlockViewItem> Target, IReadOnlyList<OpenCodeTextBlockViewItem> Content)>();
             await OnUi(() =>
             {
                 var source = node.Description.Source;
-                if (!node.Streaming && !SourceIsAvailable(source, _latestTranscriptInput!, _latestSourceInventory, checkText: true))
+                if (!SourceIsAvailable(source, _latestTranscriptInput!, _latestSourceInventory, checkText: true))
                     throw new OperationCanceledException();
                 item = existingRows.GetValueOrDefault(source.Id) ?? new(source.Id);
-                if (node.Streaming && GetMessage(source.Id) is { } latestLive && _mountedNodes.TryGetValue(source.Id, out var latestNode)
-                    && latestNode.Streaming && latestNode.Description.Fingerprint != node.Description.Fingerprint)
-                {
-                    // A progressive commit overtook this settled batch. Keep its newer
-                    // accepted row; a stable-history commit must not roll live text back.
-                    item = latestLive;
-                    node = latestNode;
-                    source = node.Description.Source;
-                }
                 var previousNode = _mountedNodes.GetValueOrDefault(source.Id);
                 var previousWorking = item.Blocks.Select(block => block.Working).FirstOrDefault(detail => detail is not null);
                 var previousSummary = item.Blocks.Select(block => block.CompactionSummary).FirstOrDefault(detail => detail is not null);
-                if (!item.HasRenderState || item.RenderFingerprint != node.Description.Fingerprint)
+                if (!item.HasRenderState || item.IsPresentationPreparing || item.RenderFingerprint != node.Description.Fingerprint)
                 {
-                    item.Apply(OpenCodeMessageRenderState.Create(source, node.Options, node.Description.Fingerprint, node.SuppressEmpty,
-                        markdown => prepared.TryGetValue(markdown, out var parsed) ? parsed
+                    var state = OpenCodeMessageRenderState.Create(source, node.Options, node.Description.Fingerprint, node.SuppressEmpty,
+                        markdown => prepared.TryGetValue(markdown, out var parsed) ? parsed.Parsed
                             : throw new InvalidOperationException("A settled transcript block was not prepared."),
-                        RestoreToolExpansionOverride, RestoreTranscriptDetailExpansionOverride, node.Description));
+                        RestoreToolExpansionOverride, RestoreTranscriptDetailExpansionOverride, node.Description, prepared);
+                    item.SetPresentationPreparing(true);
+                    foreach (var block in state.Blocks.Where(block => block.RenderedTextBlocks.Count > 0))
+                        stagedText.Add(block.StageText());
+                    exposeDetails.Add(() => item.SetPresentationPreparing(false));
+                    item.InvalidateRenderState();
+                    item.Apply(state);
                     if (ReferenceEquals(target, Messages)) changed++;
                 }
                 item.SetUsesTightTrailingSpacing(tight);
@@ -411,17 +428,19 @@ internal sealed partial class OpenCodeControlViewModel
                     if (request.Demand.Expansion.TryGetValue(detail.ExpansionKey, out var expanded)) detail.RestoreExpansionState(expanded, true);
                 _mountedNodes[source.Id] = node;
                 if (ReferenceEquals(target, Messages)) _messagesById[source.Id] = item;
-                if (index >= target.Count || !ReferenceEquals(target[index], item))
+                var targetIndex = Math.Min(index, target.Count);
+                if (targetIndex >= target.Count || !ReferenceEquals(target[targetIndex], item))
                 {
                     var oldIndex = target.IndexOf(item);
-                    if (oldIndex >= 0) target.Move(oldIndex, index);
-                    else target.Insert(index, item);
+                    if (oldIndex >= 0) target.Move(oldIndex, Math.Min(targetIndex, target.Count - 1));
+                    else target.Insert(targetIndex, item);
                 }
                 working = item.Blocks.Select(block => block.Working).FirstOrDefault(detail => detail is not null);
                 summary = item.Blocks.Select(block => block.CompactionSummary).FirstOrDefault(detail => detail is not null);
                 if (working is not null)
                 {
                     working.RestoreExpansionState(node.Expanded, request.Demand.Expansion.ContainsKey(working.ExpansionKey));
+                    item.SetUsesTightTrailingSpacing(tight || !node.Expanded);
                     if (node.Expanded)
                     {
                         children = ReferenceEquals(previousWorking, working) ? working.MaterializedMessages as ObservableCollection<OpenCodeMessageViewItem> : null;
@@ -451,6 +470,9 @@ internal sealed partial class OpenCodeControlViewModel
                     foreach (var stale in children.Where(child => !childIds.Contains(child.Id)).ToArray()) children.Remove(stale);
                 }
             }).ConfigureAwait(false);
+            foreach (var text in stagedText)
+                foreach (var block in text.Content)
+                    await OnUi(() => text.Target.Add(block)).ConfigureAwait(false);
             if (children is not null)
             {
                 for (var child = 0; child < node.Children.Count; child++)
@@ -472,14 +494,61 @@ internal sealed partial class OpenCodeControlViewModel
     {
         if (_latestPreparationRequest is not { } request) return;
         CancelTranscriptPreparation(clearPending: true);
-        RequestTranscriptPreparation(request.Session, request.Toggles, request.Diagnostics);
+        RequestTranscriptPreparation(request.Session, request.Toggles, request.Diagnostics, OpenCodeControlSyncScope.Transcript);
     }
 
     private void CancelTranscriptPreparation(bool clearPending)
     {
         ++_preparationGeneration;
         _preparationCancellation?.Cancel();
-        if (clearPending) { _pendingPreparation = null; _pendingLivePreparation = null; }
+        if (clearPending)
+        {
+            _pendingPreparation = null; _pendingLivePreparation = null;
+            CompletePreparation(_pendingPreparationCompletion);
+            CompletePreparation(_pendingLivePreparationCompletion);
+            _pendingPreparationCompletion = _pendingLivePreparationCompletion = null;
+        }
+    }
+
+    // UI thread required. Pending inputs already belong to this lifetime. Register
+    // their finite settlement before they can be started by a predecessor's finally.
+    // Replacing a pending input settles only that superseded input, not its successor.
+    private Task QueuePreparation(PreparationRequest request, bool live)
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_preparationGate) _preparationOperations.Add(completion.Task);
+        if (live)
+        {
+            CompletePreparation(_pendingLivePreparationCompletion);
+            _pendingLivePreparation = request;
+            _pendingLivePreparationCompletion = completion;
+        }
+        else
+        {
+            CompletePreparation(_pendingPreparationCompletion);
+            _pendingPreparation = request;
+            _pendingPreparationCompletion = completion;
+        }
+        return completion.Task;
+    }
+
+    private void CompletePreparation(TaskCompletionSource? completion)
+    {
+        if (completion is null) return;
+        lock (_preparationGate) _preparationOperations.Remove(completion.Task);
+        completion.TrySetResult();
+    }
+
+    private void PruneAcceptedMarkdownDemand()
+    {
+        // This is publication authority for pending live slots, not another body
+        // retention cache. Settled batches own their data until commit directly.
+        var pending = _streamingMarkdownRenderCoordinator.PendingMessageIds();
+        foreach (var key in _acceptedMarkdownDemand.Keys.Where(key => !pending.Contains(key.MessageId)).ToArray())
+        { _acceptedMarkdownDemand.Remove(key); _markdownDemandOwners.Remove(key); }
+        var owners = _markdownDemandOwners.Values.ToHashSet(StringComparer.Ordinal);
+        foreach (var id in _acceptedMarkdownSources.Keys.Where(id => !owners.Contains(id)).ToArray())
+            _acceptedMarkdownSources.Remove(id);
     }
 
     private Task DrainPreparationAsync()
@@ -491,9 +560,9 @@ internal sealed partial class OpenCodeControlViewModel
     {
         if (_currentLivePreparation is not null || _pendingLivePreparation is not { } request) return;
         _pendingLivePreparation = null;
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = _pendingLivePreparationCompletion!;
+        _pendingLivePreparationCompletion = null;
         _currentLivePreparation = completion.Task;
-        lock (_preparationGate) _preparationOperations.Add(completion.Task);
         _ = PrepareLiveAsync(request, completion);
     }
 
@@ -539,16 +608,26 @@ internal sealed partial class OpenCodeControlViewModel
                 var index = projection.Nodes.ToList().IndexOf(node);
                 // Stable topology is reconciled by the settled scope. The progressive
                 // scope can update its mounted tail or append only at its correct slot.
-                if (index > Messages.Count || index < Messages.Count && Messages[index].Id != node.Description.Source.Id) return;
+                if (index > Messages.Count) return;
                 if (projection.Nodes.Take(index).Where((candidate, position) => position >= Messages.Count || Messages[position].Id != candidate.Description.Source.Id).Any()) return;
                 var item = GetMessage(node.Description.Source.Id) ?? new(node.Description.Source.Id);
                 if (!item.HasRenderState || item.RenderFingerprint != node.Description.Fingerprint)
                     item.Apply(OpenCodeMessageRenderState.Create(node.Description.Source, node.Options, node.Description.Fingerprint,
                         node.SuppressEmpty, markdown => results[markdown], RestoreToolExpansionOverride, RestoreTranscriptDetailExpansionOverride, node.Description));
+                item.SetPresentationPreparing(false);
                 _mountedNodes[item.Id] = node;
                 _messagesById[item.Id] = item;
                 if (index == Messages.Count) Messages.Add(item);
+                else if (!ReferenceEquals(Messages[index], item))
+                {
+                    var previousIndex = Messages.IndexOf(item);
+                    if (previousIndex >= 0) Messages.Move(previousIndex, index);
+                    else Messages.Insert(index, item);
+                }
+                SyncToolChildSessionNavigationTargets(projection.Tasks, request.Toggles.ShowChildSessions);
+                SyncMessageRuntimeSourceActions(_latestTranscriptInput!.Capabilities);
                 SyncInlineThinkingIndicator();
+                PruneAcceptedMarkdownDemand();
             }, DispatcherPriority.Background);
         }
         catch (OperationCanceledException) { }
@@ -562,8 +641,7 @@ internal sealed partial class OpenCodeControlViewModel
             await request.Lifetime.Dispatcher.InvokeAsync(() =>
             {
                 _currentLivePreparation = null;
-                lock (_preparationGate) _preparationOperations.Remove(completion.Task);
-                completion.TrySetResult();
+                CompletePreparation(completion);
                 StartLivePreparationIfNeeded();
             }, DispatcherPriority.Background);
         }

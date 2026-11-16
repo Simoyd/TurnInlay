@@ -32,6 +32,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private string? _turnFooterText;
     private string _inlineThinkingIndicatorText = "Thinking";
     private string _inlineThinkingIndicatorDots = ".";
+    private bool _isPresentationPreparing;
     public OpenCodeMessageViewItem(string id)
     {
         Id = id;
@@ -79,6 +80,13 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool HasTurnFooter => !string.IsNullOrWhiteSpace(TurnFooterText);
     internal int RenderFingerprint => _renderFingerprint;
     internal bool HasRenderState => _hasRenderState;
+    public bool IsPresentationPreparing => _isPresentationPreparing;
+    internal void SetPresentationPreparing(bool value)
+    {
+        if (_isPresentationPreparing == value) return;
+        _isPresentationPreparing = value;
+        OnPropertyChanged(nameof(IsPresentationPreparing));
+    }
     internal void ApplyMarkdown(int ordinal, OpenCodeMarkdownParseResult result)
     {
         var blocks = _blocks.ToArray();
@@ -209,6 +217,9 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
             PreserveExpansion(currentBlock.GeneratedContext, nextBlock.GeneratedContext);
             PreserveExpansion(currentBlock.Working, nextBlock.Working);
             PreserveExpansion(currentBlock.CompactionSummary, nextBlock.CompactionSummary);
+
+            if (currentBlock.Working is { } currentWorking && nextBlock.Working is { } nextWorking)
+                PreserveNestedMessageExpansion(currentWorking.MaterializedMessages, nextWorking.MaterializedMessages);
 
             if (currentBlock.CompactionSummary is { IsExpanded: true } currentSummary
                 && nextBlock.CompactionSummary is { } nextSummary)

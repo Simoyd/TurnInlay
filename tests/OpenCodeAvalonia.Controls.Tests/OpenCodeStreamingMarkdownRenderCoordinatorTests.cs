@@ -1,4 +1,3 @@
-using System.Reflection;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls.Tests;
@@ -172,38 +171,28 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public void MessageRenderCacheSeparatesFirstPendingStreamingMarkdownFromNonStreamingFullMarkdown()
+    public async Task SettledPreparationReusesExactAcceptedLiveResultWithoutReparsing()
     {
-        var viewModel = new OpenCodeControlViewModel();
-        var message = new OpenCodeMessage(
-            "msg",
-            OpenCodeMessageRole.Assistant,
-            DateTimeOffset.UtcNow,
-            [new OpenCodeTextMessagePart("# Heading", OpenCodeTextFormat.Markdown)],
-            new OpenCodeMessageMetadata(null, null),
-            Array.Empty<OpenCodeDiagnosticItem>(),
-            OpenCodeMessageActionAvailability.None);
-        var options = OpenCodeMessageRenderOptions.Create(
-            new OpenCodeSessionCapabilities { SupportsMarkdown = true },
-            OpenCodeFeatureToggles.Default,
-            diagnosticsEnabled: false,
-            completeFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal));
-
-        var streaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: true);
-        // Terminal reuse consumes an accepted worker result, never parses on the UI thread.
-        typeof(OpenCodeControlViewModel).GetMethod("CacheMarkdownParseResult", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(viewModel, [message.Id, "# Heading", OpenCodeMarkdownRenderer.Render("# Heading")]);
-        var nonStreaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: false);
-
-        Assert.Empty(streaming.TextBlocks);
-        Assert.Equal("Heading", Assert.Single(nonStreaming.TextBlocks).Text);
+        using var renderer = new ControlledMarkdownRenderer();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
+        var published = new TaskCompletionSource<OpenCodeStreamingMarkdownRenderCompletion>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(completion => published.TrySetResult(completion), renderer.Render);
+        Assert.Empty(coordinator.GetOrSchedule("msg", 0, "# Heading", lifetime).Blocks);
+        (await renderer.WaitForStartAsync("# Heading")).Complete();
+        var completion = await published.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(coordinator.TryAcceptCompletion(completion));
+        completion.Complete(true);
+        var prepared = await coordinator.PrepareAsync(new("msg", 0, "# Heading"), lifetime, CancellationToken.None);
+        Assert.Same(completion.Result, prepared);
+        Assert.Equal("Heading", Assert.Single(prepared.Blocks).Text);
+        Assert.Equal(1, renderer.StartCount);
+        await coordinator.ClearAsync();
     }
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
     public void MessageViewItemApplyUpdatesWhenFirstPendingStreamingMarkdownSwitchesToNonStreamingMarkdown()
     {
-        var viewModel = new OpenCodeControlViewModel();
         var message = new OpenCodeMessage(
             "msg",
             OpenCodeMessageRole.Assistant,
@@ -219,10 +208,13 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
             completeFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal));
         var item = new OpenCodeMessageViewItem(message.Id);
 
-        var streaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: true);
-        typeof(OpenCodeControlViewModel).GetMethod("CacheMarkdownParseResult", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(viewModel, [message.Id, "# Heading", OpenCodeMarkdownRenderer.Render("# Heading")]);
-        var nonStreaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: false);
+        var live = OpenCodeMessageRenderState.Describe(message, options, false, true);
+        var settled = OpenCodeMessageRenderState.Describe(message, options, false, false);
+        var accepted = OpenCodeMarkdownRenderer.Render("# Heading");
+        var streaming = OpenCodeMessageRenderState.Create(message, options, live.Fingerprint, false,
+            _ => OpenCodeMarkdownRenderer.EmptyResult, _ => { }, _ => { }, live);
+        var nonStreaming = OpenCodeMessageRenderState.Create(message, options, settled.Fingerprint, false,
+            _ => accepted, _ => { }, _ => { }, settled);
 
         Assert.NotEqual(streaming.Fingerprint, nonStreaming.Fingerprint);
         Assert.True(item.Apply(streaming));
@@ -621,18 +613,6 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.Equal(1_000_000, Assert.Single(result.Blocks).Text.Length);
         Assert.Equal(markdown[..1_000_000], Assert.Single(result.Blocks).Text);
         Assert.Equal(0, rendererCalls);
-    }
-
-    private static OpenCodeMessageRenderState InvokeGetOrCreateRenderState(
-        OpenCodeControlViewModel viewModel,
-        OpenCodeMessage message,
-        OpenCodeMessageRenderOptions options,
-        bool useStreamingMarkdown)
-    {
-        var method = typeof(OpenCodeControlViewModel).GetMethod("GetOrCreateRenderState", BindingFlags.Instance | BindingFlags.NonPublic)
-                     ?? throw new MissingMethodException(nameof(OpenCodeControlViewModel), "GetOrCreateRenderState");
-        return (OpenCodeMessageRenderState)method.Invoke(viewModel, [message, options, false, useStreamingMarkdown,
-            OpenCodeMessageRenderState.ComputeFingerprint(message, options, false, useStreamingMarkdown)])!;
     }
 
     [Fact]
