@@ -7,30 +7,30 @@ Implementation **in progress**. User authorized the [design](../../plans/2026-11
 - Retained task: `ai/transcript-materialization`, `$HOME/source/repos/worktrees/OpenCodeAvalonia-transcript-materialization`.
 - Base: `05c962a669a46bd55628080b6bfcf9643faae34e`; upstream unchanged `1102e0fbb1f8a3fd6b69152f7d93ee23c45b49ea`.
 - Preflight: parent tracked tree and submodule clean; inherited untracked design is task-owned and will be included in handoff.
-- Current action: finish deferred-template binding/geometry repairs and suspension/retirement tests, then complete cache/owner reconciliation and memory proof.
+- Current action: integrated build/fast/slow UI and visual proof passed; preserve candidate and obtain a scoped independent lifetime review, then reconcile findings and guarded-clean the terminal worker.
 - Host writer `review-954a93790d7d` is terminal: commit `f321668a8bc4b71a1f34ff7821b30edecdb24a02`, exclusive `ai/materialization-host` at `$HOME/source/repos/worktrees/OpenCodeAvalonia-materialization-host`. Owns only SampleHost/matching tests, unchanged public Controls API. Primary must integrate and guarded-clean its allocation before handoff. Host 391/391 passed; worker full-suite Controls failures were not acceptance.
 
 ## Progress
 
 | Mechanism | State | Evidence / next action |
 | --- | --- | --- |
-| Lazy Working/selected-history bodies and shared projection | in progress | Earliest falsifier failed original and passed lazy factory; group sources separate from realized children; current projection reused by baseline identity |
-| Type-selected/deferred visual templates | in progress | Internal subscription-free DeferredTranscriptContent gates actual template construction; newly nested templates require explicit inherited message scope for queued/alignment bindings |
-| Temporary suspension versus final retirement | in progress | Preserve budgeted accepted data; coordinator reports pending owners; clear bound rows/maps on hide; selected source IDs retire nested parse-cache owners |
-| Keyed transcript and stack-slot reconciliation | in progress | Transcript uses insert/remove/move; host worker independent |
-| Memory/subscription proof and lifetime review | pending | Explicit checklist below |
+| Lazy Working/selected-history bodies and shared projection | implemented | Earliest falsifier passed; group sources separate from realized children; current projection reused by baseline identity |
+| Type-selected/deferred visual templates | implemented | Internal subscription-free DeferredTranscriptContent gates construction; inherited message scope preserves queued/alignment bindings |
+| Temporary suspension versus final retirement | implemented | Preserve budgeted accepted data; coordinator reports pending owners; clear bound rows/maps on hide; selected source IDs retire nested parse-cache owners |
+| Keyed transcript and stack-slot reconciliation | integrated | Transcript uses insert/remove/move; worker change preserves mounted siblings and releases outgoing slots/placeholders |
+| Memory/subscription proof and lifetime review | partially validated | GC/cache/subscription checks passed; independent review pending |
 | Final tests/docs/local commit | pending | No implementation acceptance yet |
 
 ## Memory/lifetime checklist
 
-- [ ] Never-opened collapsed bodies create no child view models, parsers or visuals.
-- [ ] Collapse/deselect clears realized child/selected-only references, without closures retaining selected bodies.
-- [ ] Repeated tab switches keep bounded cache counts; hidden updates do no body work.
-- [ ] Same-source warm remount reuses accepted data, but retired lifetimes cannot publish.
-- [ ] Pane/session close/reset/shutdown clears caches, ID maps, bindings and subscriptions; weak references become collectable after drained work.
-- [ ] Outgoing selected history releases its canonical body and render dependencies; no stale A→B completion resurrects A.
-- [ ] Unchanged visible sibling panes retain their lifetime on stack selection; inactive panes are not mounted.
-- [ ] No static owner registry, timer, event subscription or unlimited visual cache introduced.
+- [x] Never-opened collapsed bodies create no child view models, parsers or visuals.
+- [x] Collapse releases body visuals; selected source IDs retire nested render dependencies. Independent selected-body lifetime coverage review pending.
+- [x] Repeated tab switches keep bounded cache counts; hidden updates do no body work.
+- [x] Same-source warm remount reuses accepted data; old lifetime/held-parser regressions passed.
+- [x] Pane/session close/reset/shutdown clears caches/maps/subscriptions; weak references collect after drained work in tested paths.
+- [x] Existing selected-history A→B/late old-owner checks passed.
+- [x] Unchanged visible sibling panes do not detach on stack selection; inactive panes are not mounted.
+- [x] No static owner registry, timer, explicit subscription mechanism or unlimited visual cache introduced.
 
 ## Decisions for Review
 
@@ -48,7 +48,18 @@ D1–D4 from the design are adopted **in use, validation incomplete**. Preserve 
 - `controls-second.log`: 717 passed/20 failed; remaining old tests expected eager hidden children, retained hidden view rows or full-list Reset. Updated those to demand bodies explicitly and retain identity/action/viewport assertions. Diagnosing closed source identities now reads source membership, not realized children. `exact-finishing.log` **passed** all 21 selected cases (including the second parameter of one regression).
 - `memory-first.log` failed compilation (test FuncDataTemplate constructor), corrected to its supported typed constructor. `memory-second.log`: seven lifetime/GC checks **passed**; new owner-eviction fixture **failed** because it omitted SupportsMarkdown. Corrected fixture `memory-exact.log` **passed**. Proof includes 12 warm hide/remounts with one parse total, cleared hidden row/ID maps, collectable retired visuals, 20 deferred-body release cycles, reset cache clearing and held old-parser terminal drain.
 - `controls-third.log`: 739 passed/one failed (source-summary fixture asserted before worker Markdown publication); added the existing parser-drain plus dispatcher/layout barrier, exact reproof pending. No product delay/retry introduced.
+- `summary-exact.log`: corrected source-summary check **passed**.
+- Controls preserved in provisional `de743d603`; host `f321668a8` is integrated through a task-first two-parent merge. Primary build **passed**, zero warnings/errors (`integrated-build.log`); canonical fast **passed**, 2,501/four existing Windows skips (`integrated-fast.log`); helper-selected slow UI risks **passed**, 21/21 (`integrated-slow-ui.log`). The worker's earlier full-suite Controls failures are superseded by this integrated run, not silently treated as passed.
+- Fourteen 900×700/360×700 captures generated and inspected: Working collapsed/expanded with host-light/dark, selected-history, retry success and tool projection. Changed grouping, lazy detail reachability, rails and focus **passed** bounded visual review. Existing host-light composer placeholder contrast and the selected notice's narrow unwrapped metadata label remain limitations; no new palette/chrome claim. Captures are ignored under `.ui-snapshots/run-local/`.
+
+## Current implementation contracts
+
+Working retains canonical source membership without realized child view models until expanded. On replacement, unchanged materialized child IDs reuse their view items. The normal projection is reused by canonical baseline/source reference and is shared with owner reconciliation. Source-owner retirement evicts only dependent Markdown entries; source-identity plus presentation dependencies avoids rehashing unchanged cached bodies. All caches retain the existing budgets.
+
+Temporary hide empties the bound transcript collection and releases its recycle pool, retaining only bounded accepted render/parse data plus the lightweight current source projection and existing disclosure overrides. It does not retain an unlimited hidden view-model map. Reattachment realizes the latest grouped shape, not the old raw visual tree. Pending parsers are retired/drained; a previously started parse whose source moves into closed Working may complete into bounded data without rebuilding hidden UI. Final reset/disposal clears projection references, owner sets, caches and ID maps even if already hidden.
+
+Deferred templates use an inherited message scope for owner-dependent binding, not subscription forwarding. The adapter owns no timer/event subscription and drops its child when disabled. Compaction keeps the existing one-selected-region cancellation/retirement behavior; no new runtime protocol or body store. Host stack state belongs to its mounted grid, not an inactive-layout registry.
 
 ## Validation / blockers
 
-Focused checks: mixed results recorded above. Final build/full suites, snapshots, memory proof and independent lifetime review: **not run**. Windows/manual validation: **not run**, operator-owned. Blockers: none currently. Human Decisions: none.
+Integrated build/fast/matching slow UI and captures: **passed** as recorded above. Independent lifetime review: **not run** yet. Full all-slow, Windows/manual, desktop memory/latency measurement and real-provider execution: **not run**; no such claims. Blockers: none currently. Human Decisions: none.
