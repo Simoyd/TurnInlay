@@ -101,6 +101,7 @@ public sealed class MainWindow : Window
     };
     private readonly Grid _workspaceHeaderContent = new() { Focusable = false };
     private readonly Dictionary<string, Button> _workspaceSelectButtons = new(StringComparer.Ordinal);
+    private WorkspaceHeaderInputs[] _workspaceHeaderInputs = [];
     private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight };
     private readonly Button _addPaneButton = new() { Content = "+ Pane", Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight };
     private string _statusText = string.Empty;
@@ -145,6 +146,20 @@ public sealed class MainWindow : Window
 #endif
 
     private sealed record ModelDefaultDialogResult(bool Apply, OpenCodeModelSelection Selection);
+
+    private sealed record WorkspaceHeaderInputs(string Id, string Title, string? IconId, string WorkspaceLabel, bool RemovalPending, bool Active, bool HeadersOnLeft);
+
+    // Owned by the currently mounted stack grid, not an inactive-layout cache.
+    private sealed class StackedPaneHostState(string groupId, Grid contentHost, StackPanel tabs, string selectedPaneId)
+    {
+        public string GroupId { get; } = groupId;
+        public Grid ContentHost { get; } = contentHost;
+        public StackPanel Tabs { get; } = tabs;
+        public string SelectedPaneId { get; set; } = selectedPaneId;
+    }
+
+    private sealed record PaneToolbarDetailInputs(string Title, string WorkspaceStatus, string DefaultWorkspaceLabel, bool RemovalPending,
+        bool OperationPending, bool WorkspaceEditVisible, bool CanReset, bool MonitorChild, ZellijSampleSubagentPanelsMode SubagentMode, int SubagentCount);
 
     private sealed record AllActiveSubagentSlotCleanupIntent(string SourcePaneId, AllActiveSubagentKey Key, long Generation);
 
@@ -483,24 +498,7 @@ public sealed class MainWindow : Window
 
     public void SelectTab(int index)
     {
-        if (index < 0 || index >= _tabs.Count)
-        {
-            throw new ArgumentOutOfRangeException(nameof(index));
-        }
-
-        if (TryBlockShutdownStarted("Select"))
-        {
-            return;
-        }
-
-        if (TryBlockWorkspaceRemovalPending(_tabs[index], "Select"))
-        {
-            return;
-        }
-
-        _activeTabIndex = index;
-        RequestRender("active workspace changed");
-        MarkShellStateDirty("active workspace changed");
+        SelectTab(index, CaptureFocusedRestoreTarget());
     }
 
     private void SelectTabById(string tabId)
@@ -534,6 +532,12 @@ public sealed class MainWindow : Window
 
         if (TryBlockWorkspaceRemovalPending(_tabs[index], "Select"))
         {
+            return;
+        }
+
+        if (_activeTabIndex == index)
+        {
+            RestoreFocus(focusedTarget);
             return;
         }
 
@@ -3554,15 +3558,26 @@ public sealed class MainWindow : Window
         {
             _paneActivityBadges.Clear();
             _panePlaceholderStatusBlocks.Clear();
-            _workspaceSelectButtons.Clear();
-            _tabButtons.Children.Clear();
-            _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
-            for (var index = 0; index < _tabs.Count; index++)
+            var headerInputs = _tabs.Select(tab => new WorkspaceHeaderInputs(tab.Id, tab.Title, tab.WorkspaceIconId,
+                NormalizeWorkspaceReference(tab.Workspace).DisplayLabel, IsWorkspaceRemovalPending(tab), ReferenceEquals(tab, ActiveTab), _workspaceHeadersOnLeft)).ToArray();
+            if (!_workspaceHeaderInputs.SequenceEqual(headerInputs))
             {
-                _tabButtons.Children.Add(BuildWorkspaceHeaderItem(index));
+                _workspaceSelectButtons.Clear();
+                _tabButtons.Children.Clear();
+                _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
+                for (var index = 0; index < _tabs.Count; index++)
+                {
+                    _tabButtons.Children.Add(BuildWorkspaceHeaderItem(index));
+                }
+
+                _tabButtons.Children.Add(CreateAddWorkspaceButton());
+                _workspaceHeaderInputs = headerInputs;
             }
 
-            _tabButtons.Children.Add(CreateAddWorkspaceButton());
+            foreach (var tab in _tabs)
+            {
+                RefreshWorkspaceUnreadChrome(tab);
+            }
 
             var activeRemovalPending = IsWorkspaceRemovalPending(ActiveTab);
             var paneDescriptors = ActiveTab.Panes.Select(pane => pane.ToDescriptor()).ToArray();
@@ -3593,7 +3608,7 @@ public sealed class MainWindow : Window
             var layoutFingerprint = CreateLayoutFingerprint(CurrentArrangement.Root);
             var canCommitStableLayout = CanCommitStablePaneGridLayout(CurrentArrangement.Root, paneSlotAssignments);
             var canRefreshExistingSlots = string.Equals(_paneGridLayoutFingerprint, layoutFingerprint, StringComparison.Ordinal)
-                                          && CanRefreshExistingPaneSlots(paneSlotAssignments);
+                                          && CanRefreshExistingPaneSlots(CurrentArrangement.Root);
             var willRebuildPaneGrid = !canCommitStableLayout && !canRefreshExistingSlots;
             var controlsToDrain = GetControlsThatWillDetach(paneSlotAssignments, visiblePaneIds, willRebuildPaneGrid);
             await Task.WhenAll(controlsToDrain.Select(control => control.DrainPresentationAsync()));
@@ -3605,12 +3620,15 @@ public sealed class MainWindow : Window
 
             DetachMountedPaneControlsExcept(visiblePaneIds);
             PrunePaneSlotHostsExcept(visiblePaneIds);
-            if (TryCommitStablePaneGridLayout(CurrentArrangement.Root, paneSlotAssignments))
+            if (canRefreshExistingSlots && TryRefreshExistingPaneSlots(CurrentArrangement.Root, paneSlotAssignments))
+            {
+                // The current layout owns these slots; only a changed stack selection replaces content.
+            }
+            else if (TryCommitStablePaneGridLayout(CurrentArrangement.Root, paneSlotAssignments))
             {
                 _paneGridLayoutFingerprint = layoutFingerprint;
             }
-            else if (!string.Equals(_paneGridLayoutFingerprint, layoutFingerprint, StringComparison.Ordinal)
-                || !TryRefreshExistingPaneSlots(paneSlotAssignments))
+            else
             {
                 _paneGrid.Children.Clear();
                 _paneGrid.RowDefinitions.Clear();
@@ -3635,6 +3653,8 @@ public sealed class MainWindow : Window
             RestoreFocus(focusedTarget);
             RenderPlaceholderCommitGateForTesting?.Invoke(new RenderPlaceholderCommitContext(generation, reason));
             return paneSlotAssignments
+                .Where(assignment => !ShouldKeepPanePlaceholder(FindPane(assignment.Pane.Id))
+                    && !ReferenceEquals(_paneSlotHosts[assignment.Pane.Id].Child, FindPane(assignment.Pane.Id).Control))
                 .Select(assignment => new RenderHydrationItem(assignment.Pane.Id, assignment, cancellationToken))
                 .ToArray();
         }
@@ -4175,6 +4195,7 @@ public sealed class MainWindow : Window
             ClipToBounds = true,
         };
         AutomationProperties.SetName(hostGrid, $"Stacked pane group {stackGroupId}");
+        hostGrid.Tag = new StackedPaneHostState(stackGroupId, contentHost, tabStrip, selectedPaneId);
         hostGrid.Children.Add(tabStrip);
         Grid.SetRow(contentHost, 1);
         hostGrid.Children.Add(contentHost);
@@ -4230,6 +4251,12 @@ public sealed class MainWindow : Window
         selectButton.Click += (_, _) =>
         {
             if (TryBlockShutdownStarted("Stacked pane selection"))
+            {
+                return;
+            }
+
+            if (ActiveTab.SelectedStackedPaneIds.TryGetValue(stackGroupId, out var selectedId)
+                && string.Equals(selectedId, assignment.Pane.Id, StringComparison.Ordinal))
             {
                 return;
             }
@@ -4412,47 +4439,109 @@ public sealed class MainWindow : Window
         return null;
     }
 
-    private bool TryRefreshExistingPaneSlots(IReadOnlyList<ZellijPaneAssignment> visiblePanes)
+    private bool TryRefreshExistingPaneSlots(ZellijResolvedNode root, IReadOnlyList<ZellijPaneAssignment> visiblePanes)
     {
-        foreach (var assignment in visiblePanes)
+        if (!CanRefreshExistingPaneSlots(root))
         {
-            if (!_paneSlotHosts.TryGetValue(assignment.Pane.Id, out _))
-            {
-                return false;
-            }
+            return false;
         }
 
         foreach (var assignment in visiblePanes)
         {
             var pane = FindPane(assignment.Pane.Id);
-            var host = _paneSlotHosts[pane.Id];
-            if (ShouldKeepPanePlaceholder(pane))
+            if (_paneSlotHosts.TryGetValue(pane.Id, out var host))
             {
-                if (host.Child is OpenCodeControl)
-                {
-                    _mountedPaneControls.Remove(pane.Id);
-                }
-
-                host.Child = BuildPanePlaceholder(pane, assignment);
-                continue;
+                RefreshPaneSlotContent(host, pane, assignment);
             }
-
-            if (ReferenceEquals(host.Child, pane.Control))
-            {
-                UpdateMountedPaneControl(pane, assignment);
-                _mountedPaneControls[pane.Id] = pane.Control;
-                continue;
-            }
-
-            host.Child = BuildPanePlaceholder(pane, assignment);
         }
 
+        RefreshStackedPaneSlots(root);
         return true;
     }
 
-    private bool CanRefreshExistingPaneSlots(IReadOnlyList<ZellijPaneAssignment> visiblePanes)
+    private bool CanRefreshExistingPaneSlots(ZellijResolvedNode node)
     {
-        return visiblePanes.All(assignment => _paneSlotHosts.ContainsKey(assignment.Pane.Id));
+        if (node.Assignment is not null)
+        {
+            return _paneSlotHosts.ContainsKey(node.Assignment.Pane.Id);
+        }
+
+        if (node.IsStacked && node.Children.Count > 1)
+        {
+            var state = FindStackedPaneHost(_paneGrid, node.StackGroupId!);
+            if (state is null)
+            {
+                return false;
+            }
+
+            var assignments = node.Children.Select(FindFirstAssignment).OfType<ZellijPaneAssignment>().ToArray();
+            var selectedId = ResolveSelectedStackPaneId(ActiveTab, node.StackGroupId!, assignments);
+            // The selected subtree will be constructed in the existing content slot.
+            return !string.Equals(state.SelectedPaneId, selectedId, StringComparison.Ordinal)
+                || CanRefreshExistingPaneSlots(node.Children.First(child => string.Equals(FindFirstAssignment(child)?.Pane.Id, selectedId, StringComparison.Ordinal)));
+        }
+
+        return node.Children.All(CanRefreshExistingPaneSlots);
+    }
+
+    private static StackedPaneHostState? FindStackedPaneHost(Panel parent, string groupId)
+    {
+        if (parent.Tag is StackedPaneHostState state && string.Equals(state.GroupId, groupId, StringComparison.Ordinal))
+        {
+            return state;
+        }
+
+        // Walk layout containers only; never traverse transcript/control templates.
+        foreach (var child in parent.Children.OfType<Panel>())
+        {
+            if (FindStackedPaneHost(child, groupId) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private void RefreshStackedPaneSlots(ZellijResolvedNode node)
+    {
+        if (node.IsStacked && node.Children.Count > 1)
+        {
+            var state = FindStackedPaneHost(_paneGrid, node.StackGroupId!)!;
+            var assignments = node.Children.Select(FindFirstAssignment).OfType<ZellijPaneAssignment>().ToArray();
+            var selectedId = ResolveSelectedStackPaneId(ActiveTab, node.StackGroupId!, assignments);
+            var selectedChild = node.Children.First(child => string.Equals(FindFirstAssignment(child)?.Pane.Id, selectedId, StringComparison.Ordinal));
+            if (!string.Equals(state.SelectedPaneId, selectedId, StringComparison.Ordinal))
+            {
+                state.ContentHost.Children.Clear();
+                BuildResolvedNode(selectedChild, state.ContentHost);
+                state.SelectedPaneId = selectedId;
+            }
+            else
+            {
+                RefreshStackedPaneSlots(selectedChild);
+            }
+
+            foreach (var item in state.Tabs.Children.OfType<Border>())
+            {
+                var button = (Button)item.Child!;
+                var target = button.GetValue(FocusRestoreTargetProperty)!;
+                var selected = string.Equals(target.ItemId, selectedId, StringComparison.Ordinal);
+                button.Classes.Set("zellijChromeActive", selected);
+                item.Classes.Set("zellijChromeActive", selected);
+                var pane = FindPane(target.ItemId!);
+                button.IsEnabled = !pane.IsOperationInProgress || pane.OperationKind is not (ZellijSamplePaneOperationKind.Closing
+                    or ZellijSamplePaneOperationKind.WorkspaceRemoval or ZellijSamplePaneOperationKind.Shutdown);
+                AutomationProperties.SetHelpText(button, selected ? "Current stacked pane" : "Inactive stacked pane");
+            }
+
+            return;
+        }
+
+        foreach (var child in node.Children)
+        {
+            RefreshStackedPaneSlots(child);
+        }
     }
 
     private bool CanCommitStablePaneGridLayout(ZellijResolvedNode root, IReadOnlyList<ZellijPaneAssignment> visiblePanes)
@@ -4851,13 +4940,11 @@ public sealed class MainWindow : Window
         var focusedTarget = CaptureFocusedRestoreTarget();
         if (ReferenceEquals(host.Child, pane.Control))
         {
-            UpdateMountedPaneControl(pane, item.Assignment);
-            _mountedPaneControls[item.PaneId] = pane.Control;
-            RestoreFocus(focusedTarget);
-            return true;
+            return false; // Already updated during placeholder commit; never hydrate it twice.
         }
 
         DetachControl(pane.Control);
+        ReleasePanePlaceholderChrome(item.PaneId, host);
         host.Child = BuildPaneControl(item.Assignment);
         _mountedPaneControls[item.PaneId] = pane.Control;
         RestoreFocus(focusedTarget);
@@ -4944,6 +5031,19 @@ public sealed class MainWindow : Window
         }
 
         host.Child = BuildPanePlaceholder(pane, assignment);
+    }
+
+    private void ReleasePanePlaceholderChrome(string paneId, Border host)
+    {
+        _panePlaceholderStatusBlocks.Remove(paneId);
+        if (host.Child is { } placeholder && _paneActivityBadges.TryGetValue(paneId, out var badges))
+        {
+            badges.RemoveAll(text => text.GetVisualAncestors().Contains(placeholder));
+            if (badges.Count == 0)
+            {
+                _paneActivityBadges.Remove(paneId);
+            }
+        }
     }
 
     private Control BuildPanePlaceholder(ZellijSamplePane pane, ZellijPaneAssignment assignment)
@@ -5341,6 +5441,7 @@ public sealed class MainWindow : Window
             }
 
             DetachSlotHostFromParent(slot.Value);
+            ReleasePanePlaceholderChrome(slot.Key, slot.Value);
             _paneSlotHosts.Remove(slot.Key);
         }
     }
@@ -6768,6 +6869,13 @@ public sealed class MainWindow : Window
         var removalPending = IsWorkspaceRemovalPending(tab);
         var currentPaneTitle = ResolvePaneHeaderTitleOverride(pane) ?? pane.Title;
         ConfigurePaneHeaderDragSurface(tab, pane);
+        var inputs = new PaneToolbarDetailInputs(currentPaneTitle, GetPaneWorkspaceStatusText(tab, pane), NormalizeWorkspaceReference(tab.Workspace).DisplayLabel,
+            removalPending, pane.IsOperationInProgress, IsWorkspaceEditAffordanceVisible(pane), CanResetPaneWorkspaceToTabDefault(tab, pane), IsMonitorChildPane(pane),
+            GetEffectiveSubagentPanelsMode(pane), pane.SubagentPanelsFixedRecentCount);
+        if (pane.Control.ToolbarDetailContent is Grid { Tag: PaneToolbarDetailInputs previous } && previous == inputs)
+        {
+            return;
+        }
 
         var pathText = new TextBlock
         {
@@ -6846,6 +6954,7 @@ public sealed class MainWindow : Window
 
         var toolbarDetail = new Grid
         {
+            Tag = inputs,
             RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
             ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
             ColumnSpacing = 4,

@@ -4507,7 +4507,7 @@ public sealed partial class ZellijSampleHostTests
             await WaitForRenderHydrationAsync(window);
 
             window.Tabs[1].Title = window.Tabs[0].Title;
-            window.SelectTab(0);
+            window.ToggleWorkspaceHeaderPlacement();
             await WaitForRenderHydrationAsync(window);
 
             var duplicateWorkspaceButtons = FindButtons(window, "Select workspace Workspace A");
@@ -11293,6 +11293,70 @@ public sealed partial class ZellijSampleHostTests
     }
 
     [Fact]
+    public async Task StackedSelectionKeepsUnchangedSiblingAttachedAndSkipsRedundantWork()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            try
+            {
+                StubSeededPaneLifecycle(window);
+                window.Show();
+                await WaitForDefaultStartupAsync(window);
+                window.SelectLayout("stacked");
+                await WaitForRenderHydrationAsync(window);
+
+                var operatorControl = window.Tabs[0].Panes.Single(pane => pane.Id == "a-1").Control;
+                var operatorHost = operatorControl.Parent;
+                var operatorDetail = operatorControl.ToolbarDetailContent;
+                var stackHost = FindControl<Grid>(window, "Stacked pane group stacked:slot.2");
+                var stackTabs = FindControl<StackPanel>(window, "Stacked pane tabs stacked:slot.2");
+                var workspaceButton = FindButton(window, "Select workspace Workspace A");
+                var attached = 0;
+                var detached = 0;
+                operatorControl.AttachedToVisualTree += (_, _) => attached++;
+                operatorControl.DetachedFromVisualTree += (_, _) => detached++;
+                var hydratedPaneIds = new List<string>();
+                window.RenderHydrationGateForTesting = context =>
+                {
+                    hydratedPaneIds.Add(context.PaneId);
+                    return Task.CompletedTask;
+                };
+
+                foreach (var title in new[] { "Planner", "Reviewer", "Planner", "Reviewer" })
+                {
+                    FindButton(window, $"Select stacked pane {title}").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await WaitForRenderHydrationAsync(window);
+                    Assert.Equal(0, detached);
+                    Assert.Equal(0, attached);
+                    Assert.Same(operatorHost, operatorControl.Parent);
+                    Assert.Same(operatorDetail, operatorControl.ToolbarDetailContent);
+                    Assert.Same(stackHost, FindControl<Grid>(window, "Stacked pane group stacked:slot.2"));
+                    Assert.Same(stackTabs, FindControl<StackPanel>(window, "Stacked pane tabs stacked:slot.2"));
+                    Assert.Same(workspaceButton, FindButton(window, "Select workspace Workspace A"));
+                    Assert.Equal(2, GetMountedPaneIds(window).Length);
+                }
+
+                Assert.Equal(new[] { "a-3", "a-2", "a-3", "a-2" }, hydratedPaneIds);
+                var generation = window.RenderGenerationForTesting;
+                FindButton(window, "Select stacked pane Reviewer").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.SelectTab(0);
+                FindButton(window, "Select workspace Workspace A").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(generation, window.RenderGenerationForTesting);
+            }
+            finally
+            {
+                window.RenderHydrationGateForTesting = null;
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task StackedSubTabSelectionUsesStableTypography()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -11724,7 +11788,7 @@ public sealed partial class ZellijSampleHostTests
             Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
 
             window.Tabs[0].WorkspacePath = nextWorkspace.Path;
-            window.SelectTab(0);
+            window.ToggleWorkspaceHeaderPlacement();
 
             Assert.True(pane.IsStarted);
             Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
@@ -14230,6 +14294,8 @@ public sealed partial class ZellijSampleHostTests
         public OpenCodeSessionCapabilities Capabilities { get; private set; } = capabilities ?? OpenCodeSessionCapabilities.Empty;
 
         public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
+
+        public int ChangedSubscriberCount => Changed?.GetInvocationList().Length ?? 0;
 
         public OpenCodeApprovalDecision? LastApprovalDecision { get; private set; }
 
