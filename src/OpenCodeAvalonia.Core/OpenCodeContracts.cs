@@ -1464,6 +1464,22 @@ public interface IOpenCodeHostBridge
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]
+public sealed record OpenCodeTranscriptInput(
+    string SessionId,
+    IReadOnlyList<OpenCodeMessage> Messages,
+    OpenCodeSessionState State,
+    OpenCodeSessionCapabilities Capabilities)
+{
+    public OpenCodeTranscriptBaseline? Baseline { get; init; }
+    public OpenCodeCompactionRegionBody SelectedRegion { get; init; } = OpenCodeCompactionRegionBody.Empty;
+    public IReadOnlySet<string> RetiredOwnerIds { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+    public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; init; } = [];
+    public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTasks { get; init; } = [];
+    public IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivity { get; init; }
+        = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
+}
+
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeSession : IAsyncDisposable
 {
     string SessionId { get; }
@@ -1484,6 +1500,9 @@ public interface IOpenCodeSession : IAsyncDisposable
     string? LastError { get; }
 
     IReadOnlyList<OpenCodeMessage> Messages { get; }
+
+    /// <summary>Captures transcript dependencies together under the producer's synchronization. Returned source collections must not be mutated.</summary>
+    OpenCodeTranscriptInput CaptureTranscriptInput();
 
     IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; }
 

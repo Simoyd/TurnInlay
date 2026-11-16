@@ -39,9 +39,18 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
         bool canShowTaskProgress,
         IReadOnlyList<OpenCodeSessionBoundTask> canonicalTasks)
     {
-        var todoItems = canShowTaskProgress ? GetTaskProgressItems(session) : Array.Empty<OpenCodeTodoItem>();
+        return Create(session.CaptureTranscriptInput(), projectedMessages, canShowTaskProgress, canonicalTasks);
+    }
+
+    internal static OpenCodeTranscriptToolReplacementContext Create(
+        OpenCodeTranscriptInput input,
+        IReadOnlyList<OpenCodeMessage> projectedMessages,
+        bool canShowTaskProgress,
+        IReadOnlyList<OpenCodeSessionBoundTask> canonicalTasks)
+    {
+        var todoItems = canShowTaskProgress ? input.TodoItems : Array.Empty<OpenCodeTodoItem>();
         var todoItemsByToolKey = CreateTodoItemsByToolKey(projectedMessages, todoItems);
-        var tasksByToolKey = CreateTasksByToolKey(session.SessionId, projectedMessages, canonicalTasks);
+        var tasksByToolKey = CreateTasksByToolKey(input.SessionId, projectedMessages, canonicalTasks);
         if (todoItemsByToolKey.Count == 0 && tasksByToolKey.Count == 0)
         {
             return Empty;
@@ -212,13 +221,6 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
                 yield return nestedMessage;
             }
         }
-    }
-
-    private static IReadOnlyList<OpenCodeTodoItem> GetTaskProgressItems(IOpenCodeSession session)
-    {
-        return session is IOpenCodeTaskProgressSession taskProgressSession
-            ? taskProgressSession.TodoItems
-            : session.Capabilities.TodoItems;
     }
 
     private static IReadOnlyDictionary<OpenCodeToolKey, string> CreateFingerprintsByToolKey(

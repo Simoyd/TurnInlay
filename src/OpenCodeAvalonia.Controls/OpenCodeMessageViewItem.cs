@@ -205,8 +205,6 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
             var currentBlock = currentBlocks[currentIndex];
             matchedCurrent[currentIndex] = true;
-            if (currentBlock.Working is { } oldWorking && nextBlock.Working is { } newWorking)
-                newWorking.ReuseMaterializedMessages(oldWorking);
             PreserveExpansion(currentBlock.Reasoning, nextBlock.Reasoning);
             PreserveExpansion(currentBlock.GeneratedContext, nextBlock.GeneratedContext);
             PreserveExpansion(currentBlock.Working, nextBlock.Working);

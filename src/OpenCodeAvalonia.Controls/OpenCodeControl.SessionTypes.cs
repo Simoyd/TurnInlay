@@ -155,6 +155,7 @@ public partial class OpenCodeControl
         public bool CanCancel => false;
         public string? LastError => null;
         public IReadOnlyList<OpenCodeMessage> Messages => Array.Empty<OpenCodeMessage>();
+        public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities);
         public IReadOnlyList<OpenCodeToolActivity> ToolActivities => Array.Empty<OpenCodeToolActivity>();
         public OpenCodeApprovalRequest? PendingApproval => null;
         public OpenCodeQuestionRequest? PendingQuestion => null;

@@ -384,6 +384,9 @@ public partial class OpenCodeControl : UserControl
     internal OpenCodeControl(Func<string, OpenCodeMarkdownParseResult>? markdownRenderer)
     {
         _viewModel = new OpenCodeControlViewModel(markdownRenderer);
+        _viewModel.TranscriptPreparationStateChanged = OnTranscriptPreparationStateChanged;
+        _viewModel.CommitTranscriptPresentationAsync = CommitPreparedTranscriptPresentationAsync;
+        _viewModel.TranscriptPreparationFailed = error => RaiseError(error);
         InitializeComponent();
         _chromeRoot = this.FindControl<Grid>("ChromeRoot") ?? throw new InvalidOperationException("ChromeRoot was not found.");
         _startupOverlay = this.FindControl<Grid>("StartupOverlay") ?? throw new InvalidOperationException("StartupOverlay was not found.");
@@ -482,7 +485,7 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
-        QueueSyncFromSession(OpenCodeControlSyncScope.Transcript);
+        QueueTranscriptAutoFollow();
         this.Dispatcher.Post(
             () => e.Complete(IsCurrentTranscriptPresentationLifetime(e.Lifetime)),
             DispatcherPriority.Background);
@@ -1581,7 +1584,7 @@ public partial class OpenCodeControl : UserControl
     }
 
     private static IReadOnlySet<string> GetCanonicalVisibleTranscriptOwnerIds(IOpenCodeSession session)
-        => OpenCodeControlViewModel.GetProjectionPresentationOwnerIds(session);
+        => OpenCodeTranscriptProjection.GetProjectionPresentationOwnerIds(session.CaptureTranscriptInput());
 
     private void EnsureSnapshotLifecycleCurrent(IOpenCodeSession session, long lifecycleVersion, string operation)
     {

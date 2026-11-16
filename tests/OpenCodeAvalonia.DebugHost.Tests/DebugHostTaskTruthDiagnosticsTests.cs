@@ -466,6 +466,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests
 
     private sealed class TaskTruthDiagnosticTestSession : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession
     {
+        public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities) { ChildTasks = ChildTaskLifecycles };
         public string? ExecutionDirectory => null;
 
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;

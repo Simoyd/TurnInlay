@@ -976,6 +976,12 @@ internal sealed class DeferredScene : ISnapshotScene
 
 internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSession, IOpenCodeTaskProgressSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeBackgroundActivitySession, IOpenCodeTranscriptHistorySession
 {
+    public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities)
+    {
+        Baseline = TranscriptBaseline, SelectedRegion = SelectedCompactionRegion,
+        RetiredOwnerIds = PhysicallyRetiredTranscriptOwnerIds, TodoItems = TodoItems,
+        ChildTasks = ChildTaskLifecycles, ChildTaskActivity = ChildTaskActivitySummaries,
+    };
     private static readonly DateTimeOffset FixtureTime = DateTimeOffset.UnixEpoch.AddDays(20_000);
 
     private SnapshotFakeSession()

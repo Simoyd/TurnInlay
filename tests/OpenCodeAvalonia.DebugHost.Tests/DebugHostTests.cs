@@ -1217,6 +1217,7 @@ public sealed class DebugHostTests
 
     private sealed class VisibleContextTestSession : IOpenCodeSession, IOpenCodeVisibleContextSession
     {
+        public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities);
         private readonly bool _throwUnsupportedOnAppend;
         private readonly bool _throwInvalidNoActiveOnAppend;
 
@@ -1298,6 +1299,7 @@ public sealed class DebugHostTests
 
     private sealed class RemountProbeTestSession : IOpenCodeSession
     {
+        public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities);
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
         public string SessionId { get; } = "ses-remount-probe-test";
@@ -1380,6 +1382,8 @@ public sealed class DebugHostTests
 
     private sealed class DiagnosticTestSession : IOpenCodeSession, IOpenCodeTranscriptHistorySession
     {
+        public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities)
+        { Baseline = TranscriptBaseline, SelectedRegion = SelectedCompactionRegion, RetiredOwnerIds = PhysicallyRetiredTranscriptOwnerIds };
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
         public string SessionId { get; } = "ses-diagnostic-test";

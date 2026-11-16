@@ -678,6 +678,7 @@ public partial class MainWindow : Window
         var transcriptRows = sessionBefore?.Messages.Count ?? 0;
         var restoreControlFocus = IsFocusedWithin(ControlSurface);
         var parent = ControlSurface.Parent;
+        await ControlSurface.DrainPresentationAsync();
         var stopwatch = Stopwatch.StartNew();
         switch (parent)
         {

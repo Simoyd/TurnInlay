@@ -100,6 +100,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     public bool CanCancel => State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.WaitingForTool;
     public bool CanSubmitActiveRunPrompt => _initialized && !_reconnecting && _streamFailure is null && State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool;
     public IReadOnlyList<OpenCodeMessage> Messages { get; private set; } = [];
+
+    public OpenCodeTranscriptInput CaptureTranscriptInput()
+    {
+        lock (_sync)
+            return new(SessionId, Messages, State, Capabilities)
+            {
+                Baseline = TranscriptBaseline,
+                SelectedRegion = SelectedCompactionRegion,
+                RetiredOwnerIds = PhysicallyRetiredTranscriptOwnerIds,
+                TodoItems = TodoItems,
+                ChildTasks = ChildTaskLifecycles,
+                ChildTaskActivity = ChildTaskActivitySummaries,
+            };
+    }
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = [];
     public IReadOnlyList<OpenCodePendingInput> PendingInputs { get; private set; } = [];
     public OpenCodeApprovalRequest? PendingApproval { get; private set; }

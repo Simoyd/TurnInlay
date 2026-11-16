@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
+using static OpenCodeAvalonia.Controls.OpenCodeTranscriptProjection;
 
 namespace OpenCodeAvalonia.Controls;
 
@@ -207,7 +208,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
     private OpenCodeControlRenderApplyDiagnostic? _lastRenderApplyDiagnostics;
-    private string? _transcriptOwnerSessionId;
     private string _titleText = DefaultTitleText;
     private string _statusText = "Not started";
     private string? _errorText;
@@ -850,13 +850,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             || scope.HasFlag(OpenCodeControlSyncScope.State)
             || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress)
             || scope.HasFlag(OpenCodeControlSyncScope.Capabilities);
-        if (synchronizeTranscriptPresentation && requiresFullMessageSync)
+        if (synchronizeTranscriptPresentation && (requiresFullMessageSync || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)))
         {
-            SyncMessages(session, sessionBoundTasks, toggles, diagnosticsEnabled);
-        }
-        else if (synchronizeTranscriptPresentation && scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
-        {
-            SyncTaskActivityTranscriptRows(session, sessionBoundTasks, toggles, diagnosticsEnabled);
+            RequestTranscriptPreparation(session, toggles, diagnosticsEnabled);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
@@ -1148,6 +1144,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 isExpanded,
                 DateTimeOffset.UtcNow);
         }
+        RefreshTranscriptDemand();
     }
 
     public void SetTranscriptDetailExpansion(IOpenCodeExpandableTranscriptDetail detail, bool isExpanded)
@@ -1156,6 +1153,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         if (detail is OpenCodeCompactionSummaryViewItem compactionSummary)
         {
             SetCompactionSummaryExpansion(compactionSummary, isExpanded);
+            RefreshTranscriptDemand();
             return;
         }
 
@@ -1173,6 +1171,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 isExpanded,
                 DateTimeOffset.UtcNow);
         }
+        if (detail is OpenCodeWorkingSpanViewItem working && isExpanded) working.SetPreparedMessages([], preparing: true);
+        RefreshTranscriptDemand();
     }
 
     internal bool TryGetDirectWorkingPresentation(
@@ -1231,6 +1231,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         target.RestoreExpansionState(isExpanded, hasOperatorExpansionState: true);
+        if (isExpanded) target.BeginPreparing();
         _detailExpansionOverrides.Remove(target.ExpansionKey);
     }
 
@@ -1597,135 +1598,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return OpenCodeQuestionRequestViewItem.Create(request);
     }
 
-    private void SyncMessages(
-        IOpenCodeSession session,
-        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
-        OpenCodeFeatureToggles toggles,
-        bool diagnosticsEnabled)
-    {
-        var source = session.Messages;
-        var capabilities = session.Capabilities;
-        var sessionState = session.State;
-        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetFinalOutputMessageIds(session));
-        var projected = ProjectTranscriptBaseline(session, source);
-        ResetTranscriptOwnerStateIfSessionChanged(session.SessionId);
-        var currentOwners = ReconcileMaterializedPresentationOwners(session, projected);
-        renderOptions = renderOptions with
-        {
-            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
-        };
-        var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
-        var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
-        var beforeTail = Messages.LastOrDefault();
-        var beforeTailId = beforeTail?.Id;
-        var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;
-        var stopwatch = Stopwatch.StartNew();
-        RenderApplyCounts applyCounts;
-
-        if (HasSameMessageOrder(projected))
-        {
-            applyCounts = ApplyProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
-        }
-        else if (IsAppendOnlyProjection(projected))
-        {
-            applyCounts = AppendProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
-        }
-        else
-        {
-            applyCounts = RebuildProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId, currentOwners);
-        }
-
-        RefreshSelectedCompactionRegion(session);
-
-        stopwatch.Stop();
-        UpdateRenderApplyDiagnostics(projected.Count, applyCounts, beforeTailId, beforeTailFingerprint, stopwatch.Elapsed.TotalMilliseconds);
-
-        _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
-        _contextTokenCount = ExtractLatestContextTokenCount(source);
-        RefreshContextSizeText();
-    }
-
-    private void RefreshSelectedCompactionRegion(IOpenCodeSession session)
-    {
-        if (session is not IOpenCodeTranscriptHistorySession history)
-        {
-            return;
-        }
-
-        foreach (var summary in Messages
-                     .SelectMany(static message => message.Blocks)
-                     .Select(static block => block.CompactionSummary)
-                     .Where(static summary => summary?.IsExpanded == true))
-        {
-            if (summary!.Descriptor != history.SelectedCompactionRegion.Descriptor)
-            {
-                _ = RetireMessageRenderStatesAsync(summary.SourceMessageIds);
-                summary.ResetVolatileState();
-                summary.RestoreExpansionState(false, false);
-            }
-            else summary.ApplySelectedRegion(history.SelectedCompactionRegion, history.TranscriptBaseline);
-        }
-    }
-
-    private void SyncTaskActivityTranscriptRows(
-        IOpenCodeSession session,
-        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
-        OpenCodeFeatureToggles toggles,
-        bool diagnosticsEnabled)
-    {
-        // UI thread required: applies render state to existing bound transcript rows.
-        var source = session.Messages;
-        var capabilities = session.Capabilities;
-        var sessionState = session.State;
-        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetFinalOutputMessageIds(session));
-        var projected = ProjectTranscriptBaseline(session, source);
-        if (!HasSameMessageOrder(projected))
-        {
-            SyncMessages(session, sessionBoundTasks, toggles, diagnosticsEnabled);
-            return;
-        }
-
-        renderOptions = renderOptions with
-        {
-            ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
-        };
-        var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
-        var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
-        var beforeTail = Messages.LastOrDefault();
-        var beforeTailId = beforeTail?.Id;
-        var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;
-        var stopwatch = Stopwatch.StartNew();
-        var applied = 0;
-        var changed = 0;
-
-        foreach (var message in projected)
-        {
-            if (string.IsNullOrEmpty(renderOptions.ReplacementContext.GetMessageFingerprint(message))
-                || !_messagesById.TryGetValue(message.Id, out var item))
-            {
-                continue;
-            }
-
-            applied++;
-            if (ApplyMessageRenderState(item,
-                message,
-                renderOptions,
-                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
-                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId)))
-            {
-                changed++;
-            }
-        }
-
-        stopwatch.Stop();
-        UpdateRenderApplyDiagnostics(
-            projected.Count,
-            new RenderApplyCounts(applied, changed, applied - changed),
-            beforeTailId,
-            beforeTailFingerprint,
-            stopwatch.Elapsed.TotalMilliseconds);
-    }
-
     private void UpdateRenderApplyDiagnostics(
         int projectedCount,
         RenderApplyCounts applyCounts,
@@ -1753,27 +1625,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             elapsedMilliseconds);
     }
 
-    private static bool CanShowTaskProgress(OpenCodeFeatureToggles toggles, OpenCodeSessionCapabilities capabilities)
-    {
-        return toggles.ShowTaskProgress && capabilities.SupportsTaskProgress;
-    }
-
-    private void ResetTranscriptOwnerStateIfSessionChanged(string? sessionId)
-    {
-        var normalizedSessionId = string.IsNullOrWhiteSpace(sessionId) ? string.Empty : sessionId.Trim();
-        if (string.Equals(_transcriptOwnerSessionId, normalizedSessionId, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        _transcriptOwnerSessionId = normalizedSessionId;
-    }
-
     private readonly HashSet<string> _renderSourceOwners = new(StringComparer.Ordinal);
 
-    private IReadOnlySet<string> ReconcileMaterializedPresentationOwners(IOpenCodeSession session, IReadOnlyList<OpenCodeMessage> projected)
+    private IReadOnlySet<string> ReconcileMaterializedPresentationOwners(OpenCodeTranscriptInput input, IReadOnlyList<OpenCodeMessage> projected)
     {
-        var currentOwners = GetProjectionPresentationOwnerIds(session, projected);
+        var currentOwners = OpenCodeTranscriptProjection.GetProjectionPresentationOwnerIds(input, projected);
         // Render-cache keys include synthetic Working/compaction containers, unlike
         // persisted source-owner keys. Retirement cannot depend on mounted rows:
         // hide has already cleared that map before a source can be removed.
@@ -1871,169 +1727,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                        || !string.Equals(source, "host_visible_context", StringComparison.Ordinal)));
     }
 
-    private bool HasSameMessageOrder(IReadOnlyList<OpenCodeMessage> projected)
-    {
-        if (Messages.Count != projected.Count)
-        {
-            return false;
-        }
-
-        for (var index = 0; index < projected.Count; index++)
-        {
-            if (!string.Equals(Messages[index].Id, projected[index].Id, StringComparison.Ordinal))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private bool IsAppendOnlyProjection(IReadOnlyList<OpenCodeMessage> projected)
-    {
-        if (Messages.Count > projected.Count)
-        {
-            return false;
-        }
-
-        for (var index = 0; index < Messages.Count; index++)
-        {
-            if (!string.Equals(Messages[index].Id, projected[index].Id, StringComparison.Ordinal))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private RenderApplyCounts ApplyProjectedMessages(
-        IReadOnlyList<OpenCodeMessage> projected,
-        OpenCodeMessageRenderOptions renderOptions,
-        string? suppressEmptyAssistantNoticeMessageId,
-        string? streamingMarkdownMessageId)
-    {
-        var changed = 0;
-        for (var index = 0; index < projected.Count; index++)
-        {
-            var message = projected[index];
-            if (ApplyMessageRenderState(Messages[index],
-                message,
-                renderOptions,
-                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
-                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId)))
-            {
-                changed++;
-            }
-        }
-
-        return new RenderApplyCounts(projected.Count, changed, projected.Count - changed);
-    }
-
-    private RenderApplyCounts AppendProjectedMessages(
-        IReadOnlyList<OpenCodeMessage> projected,
-        OpenCodeMessageRenderOptions renderOptions,
-        string? suppressEmptyAssistantNoticeMessageId,
-        string? streamingMarkdownMessageId)
-    {
-        var counts = ApplyProjectedMessages(projected.Take(Messages.Count).ToArray(), renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
-
-        for (var index = Messages.Count; index < projected.Count; index++)
-        {
-            var message = projected[index];
-            Messages.Add(GetOrCreateMessageViewItem(
-                message,
-                renderOptions,
-                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
-                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId)));
-            counts = counts with
-            {
-                Applied = counts.Applied + 1,
-                Changed = counts.Changed + 1,
-            };
-        }
-
-        return counts;
-    }
-
-    private RenderApplyCounts RebuildProjectedMessages(
-        IReadOnlyList<OpenCodeMessage> projected,
-        OpenCodeMessageRenderOptions renderOptions,
-        string? suppressEmptyAssistantNoticeMessageId,
-        string? streamingMarkdownMessageId,
-        IReadOnlySet<string> currentOwners)
-    {
-        var projectedIds = projected.Select(message => message.Id).ToHashSet(StringComparer.Ordinal);
-        var changed = 0;
-        var next = new OpenCodeMessageViewItem[projected.Count];
-        for (var index = 0; index < projected.Count; index++)
-        {
-            var message = projected[index];
-            next[index] = GetOrCreateMessageViewItem(
-                message,
-                renderOptions,
-                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
-                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId),
-                out var itemChanged);
-            if (itemChanged)
-            {
-                changed++;
-            }
-        }
-
-        foreach (var staleId in _messagesById.Keys.Where(id => !projectedIds.Contains(id)).ToArray())
-        {
-            if (currentOwners.Contains(staleId))
-            {
-                // A top-level container can disappear while its exact source is now
-                // nested in Working/history. Keep that source's in-flight parser alive.
-                RemoveMessageRenderCacheEntry(staleId);
-            }
-            else _ = RetireMessageRenderStatesAsync([staleId]);
-            _messagesById.Remove(staleId);
-        }
-
-        // Preserve unaffected containers/selection. A completed interval changes only
-        // the replaced prefix/suffix, not every earlier message in the conversation.
-        for (var index = Messages.Count - 1; index >= 0; index--)
-            if (!projectedIds.Contains(Messages[index].Id)) Messages.RemoveAt(index);
-        for (var index = 0; index < next.Length; index++)
-        {
-            if (index < Messages.Count && ReferenceEquals(Messages[index], next[index])) continue;
-            var existing = Messages.IndexOf(next[index]);
-            if (existing >= 0) Messages.Move(existing, index);
-            else Messages.Insert(index, next[index]);
-        }
-
-        return new RenderApplyCounts(projected.Count, changed, projected.Count - changed);
-    }
-
-    private OpenCodeMessageViewItem GetOrCreateMessageViewItem(
-        OpenCodeMessage message,
-        OpenCodeMessageRenderOptions renderOptions,
-        bool suppressEmptyAssistantNotice,
-        bool useStreamingMarkdown)
-    {
-        return GetOrCreateMessageViewItem(message, renderOptions, suppressEmptyAssistantNotice, useStreamingMarkdown, out _);
-    }
-
-    private OpenCodeMessageViewItem GetOrCreateMessageViewItem(
-        OpenCodeMessage message,
-        OpenCodeMessageRenderOptions renderOptions,
-        bool suppressEmptyAssistantNotice,
-        bool useStreamingMarkdown,
-        out bool changed)
-    {
-        if (!_messagesById.TryGetValue(message.Id, out var item))
-        {
-            item = new OpenCodeMessageViewItem(message.Id);
-            _messagesById[message.Id] = item;
-        }
-
-        changed = ApplyMessageRenderState(item, message, renderOptions, suppressEmptyAssistantNotice, useStreamingMarkdown);
-        return item;
-    }
-
     private static string? GetDiagnosticTailKind(OpenCodeMessageViewItem? item)
     {
         if (item is null)
@@ -2048,7 +1741,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private readonly record struct RenderApplyCounts(int Applied, int Changed, int NoOp);
 
-    private static string? ResolveLiveEmptyAssistantNoticeSuppressionMessageId(
+    internal static string? ResolveLiveEmptyAssistantNoticeSuppressionMessageId(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeSessionState sessionState)
     {
@@ -2061,7 +1754,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return candidate.Role == OpenCodeMessageRole.Assistant ? candidate.Id : null;
     }
 
-    private static string? ResolveStreamingMarkdownMessageId(
+    internal static string? ResolveStreamingMarkdownMessageId(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeSessionState sessionState,
         OpenCodeMessageRenderOptions options)
@@ -2079,7 +1772,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 continue;
             }
 
-            if (IsAssistantMessageComplete(candidate))
+            if (IsAssistantMessageComplete(candidate) || options.CompleteFinalOutputMessageIds.Contains(candidate.Id))
             {
                 return null;
             }
@@ -2095,24 +1788,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return null;
     }
 
-    private static bool ShouldUseStreamingMarkdown(OpenCodeMessage message, string? streamingMarkdownMessageId)
-    {
-        return streamingMarkdownMessageId is not null
-               && string.Equals(message.Id, streamingMarkdownMessageId, StringComparison.Ordinal);
-    }
-
     private static bool IsLiveAssistantTailState(OpenCodeSessionState state)
     {
         return state is OpenCodeSessionState.Initializing
             or OpenCodeSessionState.Running
             or OpenCodeSessionState.WaitingForTool
             or OpenCodeSessionState.Cancelling;
-    }
-
-    private static bool ShouldSuppressEmptyAssistantNotice(OpenCodeMessage message, string? suppressMessageId)
-    {
-        return suppressMessageId is not null
-            && string.Equals(message.Id, suppressMessageId, StringComparison.Ordinal);
     }
 
     private void ApplyExpansionOverridesToMessages()

@@ -57,7 +57,7 @@ public sealed partial class OpenCodeControlTests
             new(final.Id, OpenCodeTranscriptSemanticRowKind.Final, final),
         ];
 
-        var projected = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(rows);
+        var projected = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows(rows);
 
         Assert.Equal(3, projected.Count);
         Assert.Same(prompt, rows[0].Message);
@@ -91,7 +91,7 @@ public sealed partial class OpenCodeControlTests
             new(final.Id, OpenCodeTranscriptSemanticRowKind.Final, final),
         ];
 
-        var current = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(rows);
+        var current = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows(rows);
 
         Assert.Equal(3, current.Count);
         Assert.Equal(OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(prompt.Id, first.Id), current[1].Id);
@@ -3655,11 +3655,11 @@ public sealed partial class OpenCodeControlTests
         var summary = CreateCompactionSummaryViewItem(canRecall: true, localMessages: []);
 
         summary.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
-        var applied = summary.ApplySelectedRegion(new OpenCodeCompactionRegionBody(
+        var applied = summary.SetRecallState(new OpenCodeCompactionRegionBody(
             summary.Descriptor,
             OpenCodeCompactionRegionBodyStatus.Error,
             Array.Empty<OpenCodeMessage>(),
-            "Runtime-owned failure"), OpenCodeTranscriptBaseline.Empty);
+            "Runtime-owned failure"));
 
         Assert.True(applied);
         Assert.Empty(summary.Messages);
@@ -3688,11 +3688,11 @@ public sealed partial class OpenCodeControlTests
         var summary = CreateCompactionSummaryViewItem(canRecall: true, localMessages: []);
 
         summary.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
-        var applied = summary.ApplySelectedRegion(new OpenCodeCompactionRegionBody(
+        var applied = summary.SetRecallState(new OpenCodeCompactionRegionBody(
             CreateCompactionRegionDescriptor("msg-start", "marker-other", 1, 1, "msg-summary", "Summary preview"),
             OpenCodeCompactionRegionBodyStatus.Complete,
             [CreateTestMessage("msg-runtime-archive", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("runtime archive")])],
-            null), OpenCodeTranscriptBaseline.Empty);
+            null));
 
         Assert.False(applied);
         Assert.False(summary.IsRecallLoading);

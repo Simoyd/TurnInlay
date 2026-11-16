@@ -49,15 +49,12 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
     private IReadOnlyList<OpenCodeMessageViewItem> _messages = [];
-    private bool _materialized;
-    private readonly Func<IReadOnlyList<OpenCodeMessageViewItem>, IReadOnlyList<OpenCodeMessageViewItem>> _materialize;
+    private bool _isPreparing;
 
-    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeMessage> sources,
-        Func<IReadOnlyList<OpenCodeMessageViewItem>, IReadOnlyList<OpenCodeMessageViewItem>> materialize, string displayText = "Working")
+    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeMessage> sources, string displayText = "Working")
     {
         ExpansionKey = expansionKey;
         Sources = sources;
-        _materialize = materialize;
         DisplayText = displayText;
     }
 
@@ -69,21 +66,11 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
     internal IReadOnlyList<OpenCodeMessage> Sources { get; }
     internal IReadOnlyList<OpenCodeMessageViewItem> MaterializedMessages => _messages;
 
-    public IReadOnlyList<OpenCodeMessageViewItem> Messages
-    {
-        get
-        {
-            if (!IsExpanded) return [];
-            if (!_materialized)
-            {
-                _messages = _materialize(_messages);
-                _materialized = true;
-            }
-            return _messages;
-        }
-    }
+    public IReadOnlyList<OpenCodeMessageViewItem> Messages => IsExpanded ? _messages : [];
 
     public bool HasMessages => Sources.Count > 0;
+    public bool IsPreparing => _isPreparing;
+    public bool IsPrepared => !_isPreparing;
 
     public bool IsExpanded
     {
@@ -113,14 +100,18 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
 
     public void ResetVolatileState()
     {
-        _messages = [];
-        _materialized = false;
+        SetPreparedMessages([]);
         IsExpanded = false;
     }
 
-    internal void ReuseMaterializedMessages(OpenCodeWorkingSpanViewItem previous)
+    internal void SetPreparedMessages(IReadOnlyList<OpenCodeMessageViewItem> messages, bool preparing = false)
     {
-        if (previous.IsExpanded) _messages = previous.MaterializedMessages;
+        if (ReferenceEquals(_messages, messages) && _isPreparing == preparing) return;
+        _messages = messages;
+        _isPreparing = preparing;
+        OnPropertyChanged(nameof(Messages));
+        OnPropertyChanged(nameof(IsPreparing));
+        OnPropertyChanged(nameof(IsPrepared));
     }
 }
 
@@ -132,22 +123,18 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     private OpenCodeCompactionRegionBodyStatus _recallStatus;
     private string? _recallErrorText;
     private readonly bool _canRecall;
-    private OpenCodeCompactionRegionBody? _appliedRange;
-    private string[] _appliedCurrentSummaryIds = [];
     internal IReadOnlyList<string> SourceMessageIds { get; private set; } = [];
 
     public OpenCodeCompactionSummaryViewItem(
         string expansionKey,
         string summaryPreview,
         OpenCodeCompactionRegionDescriptor? descriptor,
-        bool canRecall,
-        Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
+        bool canRecall)
     {
         ExpansionKey = expansionKey;
         SummaryPreview = summaryPreview;
         Descriptor = descriptor;
         _canRecall = canRecall && descriptor is not null;
-        MessageFactory = messageFactory;
     }
 
     public string ExpansionKey { get; }
@@ -156,7 +143,6 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public OpenCodeCompactionRegionDescriptor? Descriptor { get; }
 
-    private Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> MessageFactory { get; }
 
     public IReadOnlyList<OpenCodeMessageViewItem> Messages => IsExpanded ? _messages : Array.Empty<OpenCodeMessageViewItem>();
 
@@ -165,6 +151,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     public bool CanRecall => _canRecall;
 
     public bool IsRecallLoading => _recallStatus == OpenCodeCompactionRegionBodyStatus.Loading;
+    public bool IsPrepared => _recallStatus == OpenCodeCompactionRegionBodyStatus.Complete;
 
     public string? RecallErrorText
     {
@@ -208,46 +195,43 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public string AutomationHelpText => "Press Enter or Space to toggle compacted transcript details.";
 
-    public bool ApplySelectedRegion(OpenCodeCompactionRegionBody range, OpenCodeTranscriptBaseline baseline)
+    internal void BeginPreparing()
+    {
+        _recallStatus = OpenCodeCompactionRegionBodyStatus.Loading;
+        RecallErrorText = null;
+        RaiseRecallStateChanged();
+    }
+
+    internal bool SetRecallState(OpenCodeCompactionRegionBody range, bool preparing = false)
     {
         if (!IsExpanded || Descriptor is null || range.Descriptor != Descriptor)
         {
             return false;
         }
 
-        var currentSummaryIds = baseline.CurrentRows.Where(row => row.Message.Metadata.IsSummaryMessage)
-            .Select(row => row.Message.Id).ToArray();
-        if (ReferenceEquals(range, _appliedRange) && currentSummaryIds.SequenceEqual(_appliedCurrentSummaryIds)) return false;
-        _appliedRange = range;
-        _appliedCurrentSummaryIds = currentSummaryIds;
-        _messages = Array.Empty<OpenCodeMessageViewItem>();
-        _recallStatus = range.Status;
+        _recallStatus = preparing ? OpenCodeCompactionRegionBodyStatus.Loading : range.Status;
         RecallErrorText = range.Status == OpenCodeCompactionRegionBodyStatus.Error
             ? string.IsNullOrWhiteSpace(range.Error) ? "Compacted range recall is unavailable." : range.Error.Trim()
             : null;
-        if (range.Status == OpenCodeCompactionRegionBodyStatus.Complete)
-        {
-            var semanticRows = new[] { range.PrecedingSummaryRow }
-                .Where(static row => row is not null)
-                .Select(static row => row!)
-                .Concat(range.Rows)
-                .ToArray();
-            var source = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(semanticRows)
-                // Keep the compaction boundary during grouping, then omit the newest
-                // full summary because it remains top-level in the current transcript.
-                .Where(message => !message.Metadata.IsSummaryMessage
-                    || !baseline.CurrentRows.Any(current => current.Message.Id == message.Id))
-                .Select(static message => message with
-                {
-                    AvailableActions = message.AvailableActions & ~OpenCodeMessageActionAvailability.Retry,
-                })
-                .ToArray();
-            SourceMessageIds = source.SelectMany(OpenCodeControlViewModel.EnumerateProjectedSourceIds).Distinct(StringComparer.Ordinal).ToArray();
-            _messages = MessageFactory(source);
-        }
-
         RaiseRecallStateChanged();
         return true;
+    }
+
+    internal void SetSourceMessageIds(IReadOnlyList<string> owners) => SourceMessageIds = owners;
+
+    internal void SetPreparedMessages(IReadOnlyList<OpenCodeMessageViewItem> messages, IReadOnlyList<string> owners)
+    {
+        _messages = messages;
+        SourceMessageIds = owners;
+        _recallStatus = OpenCodeCompactionRegionBodyStatus.Complete;
+        RaiseRecallStateChanged();
+    }
+
+    internal void SetStagedMessages(IReadOnlyList<OpenCodeMessageViewItem> messages)
+    {
+        if (ReferenceEquals(_messages, messages)) return;
+        _messages = messages;
+        RaiseRecallStateChanged();
     }
 
     public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
@@ -259,8 +243,6 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     public void ResetVolatileState()
     {
         _messages = Array.Empty<OpenCodeMessageViewItem>();
-        _appliedRange = null;
-        _appliedCurrentSummaryIds = [];
         SourceMessageIds = [];
         _recallStatus = OpenCodeCompactionRegionBodyStatus.None;
         RecallErrorText = null;
@@ -272,6 +254,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         OnPropertyChanged(nameof(Messages));
         OnPropertyChanged(nameof(HasMessages));
         OnPropertyChanged(nameof(IsRecallLoading));
+        OnPropertyChanged(nameof(IsPrepared));
     }
 }
 

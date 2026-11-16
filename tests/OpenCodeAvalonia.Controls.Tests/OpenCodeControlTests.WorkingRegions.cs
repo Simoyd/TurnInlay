@@ -25,7 +25,7 @@ public sealed partial class OpenCodeControlTests
         var last = WorkingRow("last", kind: OpenCodeTranscriptSemanticRowKind.Final);
         OpenCodeTranscriptSemanticRow[] rows = [prompt, work, instructions, first, result, continuation, last];
 
-        var projected = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(rows);
+        var projected = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows(rows);
 
         Assert.Equal(3, projected.Count);
         Assert.Equal(prompt.StableId, projected[0].Id);
@@ -48,12 +48,12 @@ public sealed partial class OpenCodeControlTests
             { Metadata = new(null, null) { Failure = new("interrupted", "Execution interrupted.", true) } } };
         OpenCodeTranscriptSemanticRow[] current = [prompt, work, stopped];
         Assert.Equal(current.Select(row => row.StableId),
-            OpenCodeControlViewModel.ProjectSemanticTranscriptRows(current).Select(message => message.Id));
+            OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows(current).Select(message => message.Id));
 
         var next = WorkingRow("queued-prompt", OpenCodeMessageRole.User);
         next = next with { Message = next.Message with { Metadata = new(null, null)
             { PendingInput = new(next.StableId, OpenCodePromptDelivery.Queue, OpenCodePendingInputStatus.Queued, "user") } } };
-        var projected = OpenCodeControlViewModel.ProjectSemanticTranscriptRows([.. current, next]);
+        var projected = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows([.. current, next]);
 
         Assert.Equal(3, projected.Count);
         Assert.Equal(next.StableId, projected[2].Id);
@@ -70,12 +70,12 @@ public sealed partial class OpenCodeControlTests
         var first = WorkingRow("first", kind: OpenCodeTranscriptSemanticRowKind.Final);
         var result = WorkingRow("result", OpenCodeMessageRole.System);
         var live = WorkingRow("live");
-        var before = OpenCodeControlViewModel.ProjectSemanticTranscriptRows([prompt, work, first, result, live]);
+        var before = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows([prompt, work, first, result, live]);
         Assert.Equal(5, before.Count);
         Assert.Equal(first.StableId, before[2].Id);
         Assert.Equal(live.StableId, before[4].Id);
 
-        var after = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(
+        var after = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows(
             [prompt, work, first, result, live with { Kind = OpenCodeTranscriptSemanticRowKind.Final }]);
 
         Assert.Equal(3, after.Count);
@@ -95,7 +95,7 @@ public sealed partial class OpenCodeControlTests
             { Metadata = new(null, null) { IsSummaryMessage = true }, Parts = [new OpenCodeCompactionMessagePart(true, false)] } };
         var after = WorkingRow("after", kind: OpenCodeTranscriptSemanticRowKind.Working);
         var final = WorkingRow("final", kind: OpenCodeTranscriptSemanticRowKind.Final);
-        var projected = OpenCodeControlViewModel.ProjectSemanticTranscriptRows([prompt, work, summary, after, final]);
+        var projected = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows([prompt, work, summary, after, final]);
 
         Assert.Equal(5, projected.Count);
         Assert.Equal("summary", projected[2].Id);
@@ -103,7 +103,7 @@ public sealed partial class OpenCodeControlTests
         Assert.Equal("after", Assert.Single(Assert.IsType<OpenCodeWorkingSpanMessagePart>(Assert.Single(projected[3].Parts)).Messages).Id);
         Assert.NotEqual(projected[1].Id, projected[3].Id);
         Assert.Equal(projected.Skip(2).Select(message => message.Id),
-            OpenCodeControlViewModel.ProjectSemanticTranscriptRows([summary, after, final]).Select(message => message.Id));
+            OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows([summary, after, final]).Select(message => message.Id));
     }
 
     [Theory]
@@ -117,7 +117,7 @@ public sealed partial class OpenCodeControlTests
             metadata: new(null, null) { Failure = failed ? new("error", "Failed continuation", false) : null,
                 Notice = failed ? null : new(OpenCodeNativeNoticeKind.AgentSwitch, "Agent changed") });
         var next = WorkingRow("next", OpenCodeMessageRole.User);
-        var projected = OpenCodeControlViewModel.ProjectSemanticTranscriptRows([prompt, first, notice, next]);
+        var projected = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows([prompt, first, notice, next]);
 
         Assert.Equal(failed ? 3 : 4, projected.Count);
         Assert.Equal("next", projected[^1].Id);
@@ -140,7 +140,7 @@ public sealed partial class OpenCodeControlTests
             { BackgroundResult = new(OpenCodeBackgroundActivityKind.Shell, "Build", OpenCodeBackgroundOutcome.Completed),
               PendingInput = new("pending", OpenCodePromptDelivery.Steer, OpenCodePendingInputStatus.Starting, "synthetic") });
         var next = WorkingRow("next", OpenCodeMessageRole.User);
-        var projected = OpenCodeControlViewModel.ProjectSemanticTranscriptRows([prompt, context, synthetic, first, pending, next]);
+        var projected = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows([prompt, context, synthetic, first, pending, next]);
 
         Assert.Equal(5, projected.Count);
         Assert.Equal(new[] { "context", "synthetic" },
@@ -156,9 +156,9 @@ public sealed partial class OpenCodeControlTests
         var answer = WorkingRow("answer", kind: OpenCodeTranscriptSemanticRowKind.Final);
         var empty = WorkingRow("empty", kind: OpenCodeTranscriptSemanticRowKind.Final);
         empty = empty with { Message = empty.Message with { Parts = [] } };
-        var current = OpenCodeControlViewModel.ProjectSemanticTranscriptRows([prompt, answer, empty]);
+        var current = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows([prompt, answer, empty]);
         Assert.Equal(new[] { "prompt", "answer", "empty" }, current.Select(message => message.Id));
-        var closed = OpenCodeControlViewModel.ProjectSemanticTranscriptRows([prompt, answer, empty, WorkingRow("next", OpenCodeMessageRole.User)]);
+        var closed = OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows([prompt, answer, empty, WorkingRow("next", OpenCodeMessageRole.User)]);
         Assert.Equal("answer", closed[2].Id);
         Assert.Equal("empty", Assert.Single(Assert.IsType<OpenCodeWorkingSpanMessagePart>(Assert.Single(closed[1].Parts)).Messages).Id);
     }

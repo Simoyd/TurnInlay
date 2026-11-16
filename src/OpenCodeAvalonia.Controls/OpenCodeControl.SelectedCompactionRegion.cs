@@ -50,7 +50,8 @@ public partial class OpenCodeControl
             {
                 if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
                 {
-                    summary.ApplySelectedRegion(history.SelectedCompactionRegion, history.TranscriptBaseline);
+                    summary.SetRecallState(history.SelectedCompactionRegion, preparing: history.SelectedCompactionRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete);
+                    QueueSyncFromSession(OpenCodeControlSyncScope.Transcript);
                 }
             }, DispatcherPriority.Background);
             await selection.ConfigureAwait(false);
@@ -58,7 +59,8 @@ public partial class OpenCodeControl
             {
                 if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
                 {
-                    summary.ApplySelectedRegion(history.SelectedCompactionRegion, history.TranscriptBaseline);
+                    summary.SetRecallState(history.SelectedCompactionRegion, preparing: history.SelectedCompactionRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete);
+                    QueueSyncFromSession(OpenCodeControlSyncScope.Transcript);
                 }
             }, DispatcherPriority.Background);
         }

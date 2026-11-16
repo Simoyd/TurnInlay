@@ -2,48 +2,38 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
 
-internal sealed partial class OpenCodeControlViewModel
+internal static class OpenCodeTranscriptProjection
 {
-    private static IReadOnlySet<string> GetFinalOutputMessageIds(IOpenCodeSession session)
+    internal static IReadOnlySet<string> GetFinalOutputMessageIds(OpenCodeTranscriptInput input)
     {
-        if (session is not IOpenCodeTranscriptHistorySession history)
+        if (input.Baseline is not { } baseline)
         {
             return new HashSet<string>(StringComparer.Ordinal);
         }
 
-        return history.TranscriptBaseline.CurrentRows
+        return baseline.CurrentRows
             .Where(static row => row.Kind == OpenCodeTranscriptSemanticRowKind.Final)
             .Select(static row => row.Message.Id)
-            .Concat(session.Messages
+            .Concat(input.Messages
                 .Where(static message => message.Metadata.Failure is null && OpenCodeMessageRenderState.IsAcceptedTerminalFinish(message.Metadata.FinishReason))
                 .Select(static message => message.Id))
             .ToHashSet(StringComparer.Ordinal);
     }
 
-    private OpenCodeTranscriptBaseline? _projectedBaseline;
-    private IReadOnlyList<OpenCodeMessage>? _projectedSource;
-    private IReadOnlyList<OpenCodeMessage> _projectedMessages = [];
-
-    private IReadOnlyList<OpenCodeMessage> ProjectTranscriptBaseline(
-        IOpenCodeSession session,
-        IReadOnlyList<OpenCodeMessage> source)
+    internal static IReadOnlyList<OpenCodeMessage> ProjectTranscriptBaseline(OpenCodeTranscriptInput input)
     {
-        if (session is not IOpenCodeTranscriptHistorySession historySession)
+        var source = input.Messages;
+        if (input.Baseline is not { } baseline)
         {
             return source.SelectMany(ProjectRetryAttempts).ToArray();
         }
 
-        if (ReferenceEquals(_projectedBaseline, historySession.TranscriptBaseline) && ReferenceEquals(_projectedSource, source))
-            return _projectedMessages;
-        _projectedBaseline = historySession.TranscriptBaseline;
-        _projectedSource = source;
-
-        var representedMessageIds = historySession.TranscriptBaseline.CurrentRows
+        var representedMessageIds = baseline.CurrentRows
             .Select(static row => row.Message.Id)
             .ToHashSet(StringComparer.Ordinal);
-        return _projectedMessages = historySession.TranscriptBaseline.Regions
+        return baseline.Regions
             .Select((descriptor, ordinal) => CreateCompactionRegionMessage(descriptor, ordinal))
-            .Concat(ProjectSemanticTranscriptRows(historySession.TranscriptBaseline.CurrentRows))
+            .Concat(ProjectSemanticTranscriptRows(baseline.CurrentRows))
             .Concat(source.Where(message => !representedMessageIds.Contains(message.Id) && IsRuntimePresentationSupplement(message)))
             .ToArray();
     }
@@ -204,21 +194,21 @@ internal sealed partial class OpenCodeControlViewModel
         };
     }
 
-    internal static IReadOnlySet<string> GetProjectionPresentationOwnerIds(IOpenCodeSession session, IReadOnlyList<OpenCodeMessage>? currentProjection = null)
+    internal static IReadOnlySet<string> GetProjectionPresentationOwnerIds(OpenCodeTranscriptInput input, IReadOnlyList<OpenCodeMessage>? currentProjection = null)
     {
         var owners = new HashSet<string>(StringComparer.Ordinal);
-        if (session is not IOpenCodeTranscriptHistorySession history)
+        if (input.Baseline is not { } baseline)
         {
-            AddOwners(session.Messages);
+            AddOwners(input.Messages.SelectMany(ProjectRetryAttempts));
             return owners;
         }
 
-        AddOwners(currentProjection ?? ProjectSemanticTranscriptRows(history.TranscriptBaseline.CurrentRows));
-        var selected = history.SelectedCompactionRegion;
+        AddOwners(currentProjection ?? ProjectSemanticTranscriptRows(baseline.CurrentRows));
+        var selected = input.SelectedRegion;
         var selectedRows = selected.PrecedingSummaryRow is { } predecessor
             ? new[] { predecessor }.Concat(selected.Rows).ToArray() : selected.Rows;
         AddOwners(ProjectSemanticTranscriptRows(selectedRows));
-        owners.ExceptWith(history.PhysicallyRetiredTranscriptOwnerIds);
+        owners.ExceptWith(input.RetiredOwnerIds);
         return owners;
 
         void AddOwners(IEnumerable<OpenCodeMessage> messages)
@@ -248,7 +238,7 @@ internal sealed partial class OpenCodeControlViewModel
             foreach (var id in working.Messages.SelectMany(EnumerateProjectedSourceIds)) yield return id;
     }
 
-    private static IEnumerable<OpenCodeMessage> EnumerateProjectedMessages(OpenCodeMessage message)
+    internal static IEnumerable<OpenCodeMessage> EnumerateProjectedMessages(OpenCodeMessage message)
     {
         yield return message;
         if (message.Parts.FirstOrDefault() is OpenCodeWorkingSpanMessagePart working)
@@ -281,7 +271,7 @@ internal sealed partial class OpenCodeControlViewModel
             Array.Empty<OpenCodeDiagnosticItem>(),
             OpenCodeMessageActionAvailability.None);
 
-    private static bool IsUserAuthoredPromptMessage(OpenCodeMessage message)
+    internal static bool IsUserAuthoredPromptMessage(OpenCodeMessage message)
     {
         if (message.Role != OpenCodeMessageRole.User
             || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())

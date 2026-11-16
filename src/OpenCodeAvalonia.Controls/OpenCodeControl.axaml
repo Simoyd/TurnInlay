@@ -771,7 +771,9 @@
                               </Button>
                             </StackPanel>
                             </controls:MessageSideActionPanel>
-                             <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsWorking}" ClipToBounds="False">
+                             <StackPanel Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsWorking}" ClipToBounds="False">
+                             <TextBlock IsVisible="{Binding Working.IsPreparing}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Loading transcript..." automation:AutomationProperties.Name="Loading transcript..." />
+                             <controls:TranscriptPresentationGate IsCommitted="{Binding Working.IsPrepared}">
                              <ItemsControl x:Name="WorkingTranscriptDetailRegion"
                                            IsVisible="{Binding Working.IsExpanded}"
                                            ItemsSource="{Binding Working.Messages}"
@@ -779,17 +781,20 @@
                                            HorizontalAlignment="Stretch"
                                            ClipToBounds="False"
                                            automation:AutomationProperties.Name="{Binding Working.AutomationName}" />
-                           </Grid>
+                             </controls:TranscriptPresentationGate>
+                           </StackPanel>
                             <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsCompactionSummary}" ClipToBounds="False">
                              <StackPanel x:Name="CompactionSummaryDetailRegion" IsVisible="{Binding CompactionSummary.IsExpanded}" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}" ClipToBounds="False" automation:AutomationProperties.Name="Compaction summary detail region">
                                  <TextBlock IsVisible="{Binding CompactionSummary.IsRecallLoading}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Loading compacted range..." />
                                  <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding CompactionSummary.HasRecallError}" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding CompactionSummary.RecallErrorText}" TextWrapping="Wrap" />
+                                  <controls:TranscriptPresentationGate IsCommitted="{Binding CompactionSummary.IsPrepared}">
                                   <ItemsControl x:Name="CompactionSummaryMessages"
                                                 Classes="historicalCompactionRegion"
                                                 ItemsSource="{Binding CompactionSummary.Messages}"
                                                ItemTemplate="{StaticResource TranscriptMessageTemplate}"
                                               HorizontalAlignment="Stretch"
                                               ClipToBounds="False" />
+                                  </controls:TranscriptPresentationGate>
                               </StackPanel>
                             </Grid>
                           </Grid>
@@ -820,7 +825,7 @@
              </StackPanel>
           </DataTemplate>
         </ScrollViewer.Resources>
-        <Border x:Name="TranscriptScrollContentPaddingHost"
+        <controls:TranscriptPresentationGate x:Name="TranscriptScrollContentPaddingHost"
                 Padding="{DynamicResource OpenCodeControlTranscriptStartPadding}"
                 HorizontalAlignment="Stretch">
           <StackPanel>
@@ -867,8 +872,14 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           </StackPanel>
-        </Border>
+        </controls:TranscriptPresentationGate>
       </ScrollViewer>
+
+      <TextBlock x:Name="TranscriptPreparationStatus" Grid.Row="2" IsVisible="{Binding IsTranscriptPreparing}"
+                 FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Loading transcript..."
+                 VerticalAlignment="Top" IsHitTestVisible="False" Focusable="False"
+                 Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}"
+                 automation:AutomationProperties.Name="Loading transcript..." />
 
       <StackPanel x:Name="ComposerRoot" Grid.Row="3" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
           <Border x:Name="CommandPaletteCard"

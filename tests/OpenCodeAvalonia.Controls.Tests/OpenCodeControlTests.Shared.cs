@@ -47,8 +47,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
             "v1:test-compaction-summary",
             "Summary preview",
             CreateCompactionRegionDescriptor("msg-start", "marker-1", messageCount, messageCount, "msg-summary", "Summary preview"),
-            canRecall,
-            messages => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
+            canRecall);
     }
 
     private static OpenCodeCompactionRegionDescriptor CreateCompactionRegionDescriptor(
@@ -144,6 +143,12 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
 
     private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptHistorySession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession, IOpenCodeBackgroundActivitySession
     {
+        public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities)
+        {
+            Baseline = TranscriptBaseline, SelectedRegion = SelectedCompactionRegion,
+            RetiredOwnerIds = PhysicallyRetiredTranscriptOwnerIds, TodoItems = TodoItems,
+            ChildTasks = ChildTaskLifecycles, ChildTaskActivity = ChildTaskActivitySummaries,
+        };
         private readonly object _compactionSelectionGate = new();
         private OpenCodeTranscriptBaseline? _transcriptBaseline;
         private IReadOnlyList<OpenCodeMessage> _messages = Array.Empty<OpenCodeMessage>();

@@ -41,7 +41,7 @@ internal readonly record struct OpenCodeMessageRenderOptions(
 internal sealed record OpenCodeMessageRenderCacheEntry(
     int Fingerprint,
     bool UsesStreamingMarkdown,
-    OpenCodeMessageRenderState RenderState,
+    OpenCodePreparedMessageDescription Description,
     long EstimatedBytes)
 {
     internal OpenCodeMessage? Source { get; init; }
@@ -54,6 +54,13 @@ internal sealed record OpenCodeMarkdownRenderCacheEntry(OpenCodeMarkdownParseRes
 }
 
 internal readonly record struct OpenCodeMarkdownRenderRequest(string MessageId, int BlockOrdinal, string Markdown);
+
+// Pure, immutable preparation data. No bindable detail instances or deferred factories.
+internal sealed record OpenCodePreparedMessageDescription(
+    OpenCodeMessage Source,
+    int Fingerprint,
+    IReadOnlyList<OpenCodeMessagePart> Parts,
+    IReadOnlyList<OpenCodeMarkdownRenderRequest> Markdown);
 
 internal sealed class OpenCodeMessageRenderState
 {
@@ -164,15 +171,14 @@ internal sealed class OpenCodeMessageRenderState
         bool suppressEmptyAssistantNotice,
         Func<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
-        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride)
+        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
+        OpenCodePreparedMessageDescription? description = null)
     {
         if (IsSyntheticWorkingMessage(message))
         {
             var workingPart = message.Parts.OfType<OpenCodeWorkingSpanMessagePart>().FirstOrDefault();
             var hiddenMessages = workingPart?.Messages ?? Array.Empty<OpenCodeMessage>();
             var working = new OpenCodeWorkingSpanViewItem(OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(message.Id), hiddenMessages,
-                previous => CreateNestedMessageViewItems(hiddenMessages, options, getMarkdownParseResult,
-                    restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride, previous: previous, tightTrailingSpacing: true),
                 workingPart?.DisplayText ?? "Working");
             restoreTranscriptDetailExpansionOverride(working);
             return new OpenCodeMessageRenderState(
@@ -206,14 +212,7 @@ internal sealed class OpenCodeMessageRenderState
                 OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey(message.Id),
                 summaryPart.SummaryPreview,
                 summaryPart.Descriptor,
-                options.ShowCompactionRecall,
-                nestedMessages => CreateNestedMessageViewItems(
-                    nestedMessages,
-                    options,
-                    getMarkdownParseResult,
-                    restoreToolExpansionOverride,
-                    restoreTranscriptDetailExpansionOverride,
-                    suppressEmptySummaryNotices: true));
+                options.ShowCompactionRecall);
             restoreTranscriptDetailExpansionOverride(summary);
             return new OpenCodeMessageRenderState(
                 fingerprint,
@@ -269,7 +268,6 @@ internal sealed class OpenCodeMessageRenderState
         var childSessions = new List<OpenCodeSessionReference>();
         var files = new List<OpenCodeExternalTargetViewItem>();
         var blocks = new List<OpenCodeTranscriptBlockViewItem>();
-        var pendingTextParts = new List<OpenCodeTextMessagePart>();
         var textBlockOrdinal = segment?.Start ?? 0;
         var reasoningOrdinal = prefix.OfType<OpenCodeReasoningMessagePart>().Count();
         var toolOrdinal = prefix.OfType<OpenCodeToolMessagePart>().Count();
@@ -282,21 +280,10 @@ internal sealed class OpenCodeMessageRenderState
             blocks.Add(OpenCodeTranscriptBlockViewItem.CreateProtocolNotice(message.Id, RetryLabel(preceding)));
         }
 
-        void FlushPendingTextParts()
+        void AddText(OpenCodeTextMessagePart part)
         {
-            if (pendingTextParts.Count == 0)
-            {
-                return;
-            }
-
-            var formattedAsMarkdown = options.ShowMarkdown && pendingTextParts.Any(part => part.Format == OpenCodeTextFormat.Markdown);
-            var text = string.Join(Environment.NewLine, pendingTextParts.Select(part => part.Text).Where(static value => !string.IsNullOrWhiteSpace(value)));
-            pendingTextParts.Clear();
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                return;
-            }
-
+            var formattedAsMarkdown = options.ShowMarkdown && part.Format == OpenCodeTextFormat.Markdown;
+            var text = part.Text;
             var rendered = formattedAsMarkdown
                 ? getMarkdownParseResult(new OpenCodeMarkdownRenderRequest(visualMessageId, textBlockOrdinal, text)).Bind(message.Id)
                 : [OpenCodeTextBlockViewItem.CreateParagraph(message.Id, text)];
@@ -308,12 +295,11 @@ internal sealed class OpenCodeMessageRenderState
             blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text, options.AllowGranularActions, formattedAsMarkdown));
         }
 
-        foreach (var part in message.Parts)
+        foreach (var part in description?.Parts ?? CoalesceDisplayParts(message, options))
         {
             switch (part)
             {
                 case OpenCodeSkillMessagePart { Mention: null } skill:
-                    FlushPendingTextParts();
                     var skillLabel = "Skill: " + skill.Name;
                     var skillText = OpenCodeTextBlockViewItem.CreateParagraph(message.Id, skillLabel);
                     textBlocks.Add(skillText);
@@ -321,7 +307,6 @@ internal sealed class OpenCodeMessageRenderState
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, [skillText], skillLabel));
                     break;
                 case OpenCodeRetryMessagePart retry:
-                    FlushPendingTextParts();
                     var retryState = retry.StartedAt is not null ? "started"
                         : retry.Disposition == OpenCodeRetryDisposition.Interrupted ? "cancelled before starting"
                         : "was scheduled; start not recorded";
@@ -332,7 +317,6 @@ internal sealed class OpenCodeMessageRenderState
                 case OpenCodeTextMessagePart textPart when !string.IsNullOrWhiteSpace(textPart.Text):
                     if (message.Metadata.BackgroundResult is { } result)
                     {
-                        FlushPendingTextParts();
                         // Typed native notice; its unmodified text remains available only
                         // inside the existing disclosure/copy surface.
                         var detail = new OpenCodeGeneratedContextViewItem(
@@ -347,7 +331,6 @@ internal sealed class OpenCodeMessageRenderState
 
                     if (message.Metadata.Notice is { } notice)
                     {
-                        FlushPendingTextParts();
                         var detail = new OpenCodeGeneratedContextViewItem(
                             OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey(message.Id, generatedContextOrdinal),
                             message.Id, notice.Label, textPart.Text, string.Empty, Encoding.UTF8.GetByteCount(textPart.Text))
@@ -359,7 +342,6 @@ internal sealed class OpenCodeMessageRenderState
 
                     if (TryGetRuntimeTerminalPromptKind(textPart, out var terminalKind))
                     {
-                        FlushPendingTextParts();
                         textBlocks.Add(OpenCodeTextBlockViewItem.CreateParagraph(message.Id, textPart.Text));
                         blocks.Add(terminalKind == RuntimePromptTerminalKind.Error
                             ? OpenCodeTranscriptBlockViewItem.CreatePromptError(message.Id, textBlockOrdinal++, textPart.Text)
@@ -369,26 +351,19 @@ internal sealed class OpenCodeMessageRenderState
 
                     if (ShouldCollapseGeneratedContext(textPart))
                     {
-                        FlushPendingTextParts();
                         var generatedContext = CreateGeneratedContext(message.Id, generatedContextOrdinal, textPart);
                         restoreTranscriptDetailExpansionOverride(generatedContext);
                         blocks.Add(OpenCodeTranscriptBlockViewItem.CreateGeneratedContext(message.Id, generatedContextOrdinal++, generatedContext));
                         break;
                     }
 
-                    if (pendingTextParts.Count > 0 && pendingTextParts[^1].Format != textPart.Format)
-                    {
-                        FlushPendingTextParts();
-                    }
-
-                    pendingTextParts.Add(textPart);
+                    AddText(textPart);
                     break;
                 case OpenCodeReasoningMessagePart reasoningPart when options.ShowReasoning:
                     var sourceReasoningOrdinal = reasoningOrdinal++;
                     var presentation = OpenCodeReasoningPresentation.Create(reasoningPart);
                     if (presentation is not null)
                     {
-                        FlushPendingTextParts();
                         reasoningSegments.Add(reasoningPart.Text);
                         var reasoning = new OpenCodeReasoningViewItem(message.Id, sourceReasoningOrdinal, presentation, options.AllowGranularActions);
                         restoreTranscriptDetailExpansionOverride(reasoning);
@@ -396,25 +371,21 @@ internal sealed class OpenCodeMessageRenderState
                     }
                     break;
                 case OpenCodeToolMessagePart toolPart:
-                    FlushPendingTextParts();
                     var tool = OpenCodeToolDetailViewItem.Create(toolPart, message.Id, toolOrdinal++, options.ReplacementContext, options.AllowGranularActions);
                     restoreToolExpansionOverride(tool);
                     toolSegments.Add(tool);
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateTool(message.Id, tool));
                     break;
                 case OpenCodeCompactionMessagePart compactionPart when options.ShowCompactionMarkers:
-                    FlushPendingTextParts();
                     var compaction = CreateCompactionMarker(compactionPart);
                     compactionSegments.Add(compaction);
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateCompaction(message.Id, compactionOrdinal++, compaction));
                     break;
                 case OpenCodeChildSessionMessagePart childPart:
-                    FlushPendingTextParts();
                     childSessions.Add(childPart.Reference);
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateChildSession(message.Id, childPart.Reference, options.AllowGranularActions));
                     break;
                 case OpenCodeFileMessagePart filePart:
-                    FlushPendingTextParts();
                     var file = OpenCodeExternalTargetViewItem.FromFile(filePart, message.Id);
                     file = file with { CanActivate = file.CanActivate && options.AllowGranularActions };
                     files.Add(file);
@@ -422,8 +393,6 @@ internal sealed class OpenCodeMessageRenderState
                     break;
             }
         }
-
-        FlushPendingTextParts();
 
         if (message.Metadata.Notice is { } fact && blocks.Count == 0)
         {
@@ -494,6 +463,78 @@ internal sealed class OpenCodeMessageRenderState
 
     private static string RetryLabel(OpenCodeRetryMessagePart retry) => retry.MaxRetries is { } maximum
         ? $"Retry {retry.Attempt} of {maximum}" : $"Retry {retry.Attempt}";
+
+    internal static OpenCodePreparedMessageDescription Describe(OpenCodeMessage source, OpenCodeMessageRenderOptions options, bool suppressEmpty, bool streaming)
+    {
+        var segment = source.Parts.FirstOrDefault() as OpenCodeRetrySegmentMessagePart;
+        var message = segment is null ? source : segment.Source with
+        { Parts = segment.Source.Parts.Skip(segment.Start).Take(segment.End - segment.Start).ToArray() };
+        var parts = CoalesceDisplayParts(message, options);
+        var ordinal = segment?.Start ?? 0;
+        var requests = new List<OpenCodeMarkdownRenderRequest>();
+        foreach (var part in parts)
+        {
+            if (part is OpenCodeSkillMessagePart { Mention: null }) ordinal++;
+            if (part is not OpenCodeTextMessagePart text || string.IsNullOrWhiteSpace(text.Text)) continue;
+            if (IsOrdinaryText(message, text))
+            {
+                if (options.ShowMarkdown && text.Format == OpenCodeTextFormat.Markdown)
+                    requests.Add(new(source.Id, ordinal, text.Text));
+                ordinal++;
+            }
+            else if (TryGetRuntimeTerminalPromptKind(text, out _)) ordinal++;
+        }
+        return new(source, ComputeFingerprint(source, options, suppressEmpty, streaming), parts, requests);
+    }
+
+    private static bool IsOrdinaryText(OpenCodeMessage message, OpenCodeTextMessagePart part) =>
+        message.Metadata.BackgroundResult is null && message.Metadata.Notice is null
+        && !TryGetRuntimeTerminalPromptKind(part, out _) && !ShouldCollapseGeneratedContext(part);
+
+    // The preparer and binder consume this exact ordered/coalesced description.
+    // Invisible parts do not split a text run; real render boundaries do.
+    private static IReadOnlyList<OpenCodeMessagePart> CoalesceDisplayParts(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
+    {
+        var result = new List<OpenCodeMessagePart>();
+        var pending = new List<OpenCodeTextMessagePart>();
+        void Flush()
+        {
+            if (pending.Count == 0) return;
+            result.Add(pending[0] with { Text = string.Join(Environment.NewLine, pending.Select(part => part.Text)) });
+            pending.Clear();
+        }
+        foreach (var part in message.Parts)
+        {
+            if (part is OpenCodeTextMessagePart text)
+            {
+                if (string.IsNullOrWhiteSpace(text.Text)) continue;
+                if (IsOrdinaryText(message, text))
+                {
+                    if (pending.Count > 0 && pending[0].Format != text.Format) Flush();
+                    pending.Add(text);
+                    continue;
+                }
+            }
+            else if (part is OpenCodeReasoningMessagePart reasoning)
+            {
+                if (!options.ShowReasoning) continue;
+                if (OpenCodeReasoningPresentation.Create(reasoning) is null)
+                {
+                    // Preserve source ordinals without splitting the surrounding text run.
+                    result.Add(part);
+                    continue;
+                }
+            }
+            else if (part is OpenCodeCompactionMessagePart && !options.ShowCompactionMarkers) continue;
+            else if (part is OpenCodeSkillMessagePart { Mention: not null }) continue;
+            else if (part is not (OpenCodeSkillMessagePart or OpenCodeRetryMessagePart or OpenCodeToolMessagePart
+                         or OpenCodeFileMessagePart or OpenCodeChildSessionMessagePart or OpenCodeCompactionMessagePart)) continue;
+            Flush();
+            result.Add(part);
+        }
+        Flush();
+        return result.ToArray();
+    }
 
     private static bool DetermineCanHostPendingPromptActivityIndicator(OpenCodeMessage message)
     {
@@ -653,61 +694,6 @@ internal sealed class OpenCodeMessageRenderState
         }
 
         return -1;
-    }
-
-    private static OpenCodeMessageViewItem CreateNestedMessageViewItem(
-        OpenCodeMessage message,
-        OpenCodeMessageRenderOptions options,
-        Func<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult> getMarkdownParseResult,
-        Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
-        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
-        bool suppressEmptySummaryNotices = false,
-        bool useTightTrailingSpacing = false,
-        OpenCodeMessageViewItem? previous = null)
-    {
-        var suppressEmptyAssistantNotice = suppressEmptySummaryNotices && message.Metadata.IsSummaryMessage;
-        var fingerprint = ComputeFingerprint(message, options, suppressEmptyAssistantNotice);
-        if (previous is { HasRenderState: true } && previous.RenderFingerprint == fingerprint)
-        {
-            previous.SetUsesTightTrailingSpacing(useTightTrailingSpacing);
-            return previous;
-        }
-        var renderState = Create(
-            message,
-            options,
-            fingerprint,
-            suppressEmptyAssistantNotice,
-            getMarkdownParseResult,
-            restoreToolExpansionOverride,
-            restoreTranscriptDetailExpansionOverride);
-        var viewItem = previous ?? new OpenCodeMessageViewItem(message.Id);
-        viewItem.Apply(renderState);
-        viewItem.SetUsesTightTrailingSpacing(useTightTrailingSpacing);
-        return viewItem;
-    }
-
-    private static IReadOnlyList<OpenCodeMessageViewItem> CreateNestedMessageViewItems(
-        IReadOnlyList<OpenCodeMessage> messages,
-        OpenCodeMessageRenderOptions options,
-        Func<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult> getMarkdownParseResult,
-        Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
-        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
-        bool suppressEmptySummaryNotices = false,
-        IReadOnlyList<OpenCodeMessageViewItem>? previous = null,
-        bool tightTrailingSpacing = false)
-    {
-        var previousById = previous?.GroupBy(item => item.Id).ToDictionary(group => group.Key, group => new Queue<OpenCodeMessageViewItem>(group));
-        var sources = messages.SelectMany(OpenCodeControlViewModel.ProjectRetryAttempts).ToArray();
-        return sources
-            .Select((message, index) => CreateNestedMessageViewItem(
-                message,
-                options,
-                getMarkdownParseResult,
-                restoreToolExpansionOverride,
-                restoreTranscriptDetailExpansionOverride,
-                suppressEmptySummaryNotices, tightTrailingSpacing && index == sources.Length - 1,
-                previousById?.GetValueOrDefault(message.Id)?.TryDequeue(out var old) == true ? old : null))
-            .ToArray();
     }
 
     private static string ResolveDisplayRole(
@@ -1006,7 +992,7 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(CultureInfo.CurrentCulture.Name, StringComparer.Ordinal);
         // A group's descendants can gain/lose Final metadata or task decoration
         // without replacing the canonical transcript source reference.
-        foreach (var id in OpenCodeControlViewModel.EnumerateProjectedSourceIds(message))
+        foreach (var id in OpenCodeTranscriptProjection.EnumerateProjectedSourceIds(message))
             hash.Add(options.CompleteFinalOutputMessageIds.Contains(id));
         hash.Add(options.ReplacementContext.GetMessageFingerprint(message), StringComparer.Ordinal);
         return hash.ToHashCode();

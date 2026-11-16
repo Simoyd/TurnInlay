@@ -1295,6 +1295,7 @@ public sealed partial class OpenCodeControlTests
 
     private sealed class NonHistorySession : IOpenCodeSession
     {
+        public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities);
         public string SessionId { get; } = "non-history-session";
         public string? ExecutionDirectory => null;
 

@@ -29,9 +29,23 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         string markdown,
         OpenCodeControlPresentationLifetime lifetime,
         bool limitStreamingContent = true)
+        => GetOrSchedule(messageId, blockOrdinal, markdown, lifetime, limitStreamingContent, null);
+
+    internal Task<OpenCodeMarkdownParseResult> PrepareAsync(OpenCodeMarkdownRenderRequest request,
+        OpenCodeControlPresentationLifetime lifetime, CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<OpenCodeMarkdownParseResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        GetOrSchedule(request.MessageId, request.BlockOrdinal, request.Markdown, lifetime, false, completion);
+        return completion.Task.WaitAsync(cancellationToken);
+    }
+
+    private OpenCodeMarkdownParseResult GetOrSchedule(string messageId, int blockOrdinal, string markdown,
+        OpenCodeControlPresentationLifetime lifetime, bool limitStreamingContent,
+        TaskCompletionSource<OpenCodeMarkdownParseResult>? preparation)
     {
         if (string.IsNullOrWhiteSpace(markdown))
         {
+            preparation?.TrySetResult(OpenCodeMarkdownRenderer.EmptyResult);
             return OpenCodeMarkdownRenderer.EmptyResult;
         }
 
@@ -61,6 +75,15 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 slot.LatestText = markdown;
                 slot.LatestLifetime = lifetime;
                 slot.LatestGeneration++;
+                slot.Preparation?.TrySetCanceled();
+                slot.Preparation = null;
+            }
+
+            if (preparation is not null)
+            {
+                if (HasExactAcceptedResult(slot, markdown, lifetime)) preparation.TrySetResult(slot.AcceptedPresentation!.Result);
+                else if (HasExactCompletedResult(slot, markdown, lifetime)) preparation.TrySetResult(slot.CompletedResult!);
+                else slot.Preparation = preparation;
             }
 
             if (!isOverBudget
@@ -101,6 +124,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         {
             _epoch++;
             operations = _operations.Keys.ToArray();
+            foreach (var slot in _slots.Values) slot.Preparation?.TrySetCanceled();
             _slots.Clear();
         }
 
@@ -126,6 +150,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 .ToArray();
             foreach (var key in keys)
             {
+                _slots[key].Preparation?.TrySetCanceled();
                 _slots.Remove(key);
             }
         }
@@ -233,7 +258,15 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 slot.CompletedLifetime = request.Lifetime;
                 slot.CompletedResult = result;
                 slot.CompletedPublicationGeneration = 0;
-                notify = true;
+                if (slot.Preparation is { } preparation)
+                {
+                    // Settled preparation owns this result before any row exists.
+                    slot.AcceptedPresentation = new(request.Markdown, request.Generation, request.Lifetime, result);
+                    slot.Preparation = null;
+                    ClearCompletedPublication(slot);
+                    preparation.TrySetResult(result);
+                }
+                else notify = true;
             }
         }
 
@@ -545,6 +578,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         public AcceptedPresentation? AcceptedPresentation { get; set; }
 
         public HashSet<int>? RenderAvailableCallbackThreadIds { get; set; }
+        public TaskCompletionSource<OpenCodeMarkdownParseResult>? Preparation { get; set; }
     }
 }
 
