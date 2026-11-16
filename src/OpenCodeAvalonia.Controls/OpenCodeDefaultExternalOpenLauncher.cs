@@ -5,7 +5,7 @@ namespace OpenCodeAvalonia.Controls;
 
 internal static class OpenCodeDefaultExternalOpenLauncher
 {
-    public static OpenCodeExternalOpenRequest CreateDefaultOpenRequest(OpenCodeExternalOpenRequest request, string? workspacePath)
+    public static OpenCodeExternalOpenRequest CreateDefaultOpenRequest(OpenCodeExternalOpenRequest request, string? workspacePath = null)
     {
         if (request.Kind != OpenCodeExternalOpenKind.File)
         {
@@ -16,6 +16,11 @@ internal static class OpenCodeDefaultExternalOpenLauncher
         if (!string.Equals(target, request.Target, StringComparison.Ordinal))
         {
             request = request with { Target = target };
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.ExecutionDirectory))
+        {
+            workspacePath = request.ExecutionDirectory;
         }
 
         if (string.IsNullOrWhiteSpace(workspacePath)

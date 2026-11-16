@@ -466,6 +466,8 @@ public sealed class DebugHostTaskTruthDiagnosticsTests
 
     private sealed class TaskTruthDiagnosticTestSession : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession
     {
+        public string? ExecutionDirectory => null;
+
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
         private readonly bool _includeAmbiguousAcceptedChild;
         private readonly bool _verifiedReceiptOnly;

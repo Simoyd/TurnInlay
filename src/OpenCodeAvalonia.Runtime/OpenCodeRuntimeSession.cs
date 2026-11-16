@@ -91,6 +91,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     }
 
     public string SessionId { get; private set; } = "";
+    public string ExecutionDirectory => _directory;
     public string? Title { get; private set; }
     public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Uninitialized;
     public string StatusText { get; private set; } = "Not started";

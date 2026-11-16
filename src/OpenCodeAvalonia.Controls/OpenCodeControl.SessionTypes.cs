@@ -147,6 +147,7 @@ public partial class OpenCodeControl
     private sealed class EmptySession : IOpenCodeSession
     {
         public string SessionId => string.Empty;
+        public string? ExecutionDirectory => null;
         public string? Title => null;
         public OpenCodeSessionState State => OpenCodeSessionState.Uninitialized;
         public string StatusText => "Not started";

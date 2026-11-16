@@ -1390,14 +1390,16 @@ public partial class OpenCodeControl
 
     private async Task OpenExternalRequestAsync(OpenCodeExternalOpenRequest request, string? messageId, Action? beforeHandoff = null)
     {
-        if (!string.IsNullOrWhiteSpace(messageId))
-        {
-            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(messageId, "open-external")).ConfigureAwait(false);
-        }
-
+        // Capture placement before callbacks/awaits; a later move must not rebase this click.
         if (string.IsNullOrWhiteSpace(request.SessionId) && !string.IsNullOrWhiteSpace(_activeSession?.SessionId))
         {
             request = request with { SessionId = _activeSession.SessionId };
+        }
+
+        request = request with { ExecutionDirectory = ResolveExternalOpenDirectory() };
+        if (!string.IsNullOrWhiteSpace(messageId))
+        {
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(messageId, "open-external")).ConfigureAwait(false);
         }
 
         var hostBridge = HostBridge;
@@ -1448,12 +1450,17 @@ public partial class OpenCodeControl
             return false;
         }
 
-        defaultOpenRequest = OpenCodeDefaultExternalOpenLauncher.CreateDefaultOpenRequest(request, ResolveDefaultOpenWorkspacePath());
+        defaultOpenRequest = OpenCodeDefaultExternalOpenLauncher.CreateDefaultOpenRequest(request);
         return OpenCodeDefaultExternalOpenLauncher.CanOpenByDefault(defaultOpenRequest);
     }
 
-    private string? ResolveDefaultOpenWorkspacePath()
+    private string? ResolveExternalOpenDirectory()
     {
+        if (_activeSession?.ExecutionDirectory is { } directory && !string.IsNullOrWhiteSpace(directory))
+        {
+            return directory;
+        }
+
         if (!string.IsNullOrWhiteSpace(RuntimeConfiguration?.WorkspacePath))
         {
             return RuntimeConfiguration.WorkspacePath;

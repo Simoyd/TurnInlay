@@ -1296,6 +1296,7 @@ public sealed partial class OpenCodeControlTests
     private sealed class NonHistorySession : IOpenCodeSession
     {
         public string SessionId { get; } = "non-history-session";
+        public string? ExecutionDirectory => null;
 
         public string? Title => null;
 
