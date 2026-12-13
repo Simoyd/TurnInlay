@@ -323,6 +323,40 @@ public sealed class DebugHostTests
     }
 
     [Fact]
+    public async Task VisibleContextCanStartAfterAutoStartFailure()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var session = new VisibleContextTestSession();
+            var window = new VisibleContextTestWindow(
+                new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = true },
+                session)
+            {
+                FirstStartError = "startup failed in fixture",
+                ContextByteCount = 1_024,
+            };
+            window.Show();
+            var status = window.FindControl<TextBlock>("SampleStatusText")!;
+            await WaitUntilAsync(() => status.Text == "Start failed: startup failed in fixture", TimeSpan.FromSeconds(2));
+
+            var append = window.FindControl<Button>("AppendVisibleContextButton")!;
+            Assert.True(append.IsEnabled);
+            Assert.Equal(1, window.StartCount);
+            Assert.Equal(0, session.AppendVisibleContextAsyncCallCount);
+            append.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => session.AppendVisibleContextAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(2, window.StartCount);
+            Assert.Same(session, window.ControlSurface.Session);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task DebugHostRemountProbePreservesControlAndSessionAndLogsTiming()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -1117,21 +1151,18 @@ public sealed class DebugHostTests
 
         public int ResetNavigationCount { get; private set; }
 
-        public int StartNavigationCount { get; private set; }
-
         public TaskCompletionSource? StartNavigationGate { get; set; }
 
         public TaskCompletionSource? ReleaseStartNavigation { get; set; }
 
-        protected override Task ResetControlForNavigationAsync()
+        protected override Task ResetControlAsync()
         {
             ResetNavigationCount++;
             return Task.CompletedTask;
         }
 
-        protected override async Task StartControlForNavigationAsync()
+        protected override async Task StartControlAsync()
         {
-            StartNavigationCount++;
             StartNavigationGate?.TrySetResult();
             if (ReleaseStartNavigation is { } release)
             {
@@ -1207,9 +1238,16 @@ public sealed class DebugHostTests
 
         public int StartCount { get; private set; }
 
+        public string? FirstStartError { get; init; }
+
         protected override Task StartControlAsync()
         {
             StartCount++;
+            if (StartCount == 1 && FirstStartError is { } errorMessage)
+            {
+                throw new InvalidOperationException(errorMessage);
+            }
+
             ControlSurface.Session = _session;
             return Task.CompletedTask;
         }

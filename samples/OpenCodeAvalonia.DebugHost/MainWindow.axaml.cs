@@ -25,7 +25,6 @@ public partial class MainWindow : Window
 
     private readonly ObservableCollection<string> _debugEntries = new();
     private readonly List<DebugHostDebugLogEntry> _structuredDebugEntries = new();
-    private readonly IManagedWslWorkspacePickerService _managedWslWorkspaceService;
     private readonly bool _autoStartEnabled;
     private readonly OpenCodeModelSelection? _startupModel;
     private readonly DebugHostDiagnosticsSettings _diagnosticsSettings;
@@ -52,10 +51,9 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, OpenCodeEditablePrompt> _navigationDrafts = new(StringComparer.Ordinal);
     private DebugHostDiagnosticsServer? _diagnosticsServer;
     private string? _activeSessionId;
-    private DebugControlStartupState _controlStartupState = DebugControlStartupState.Unstarted;
+    private DebugControlStartupState _controlStartupState;
     private bool _shutdownStarted;
     private bool _closeAfterShutdown;
-    private bool _configurationEnabled = true;
     private bool _remountProbeRunning;
 
     public MainWindow()
@@ -70,7 +68,6 @@ public partial class MainWindow : Window
 
     internal MainWindow(DebugHostSettings settings, IManagedWslWorkspacePickerService managedWslWorkspaceService)
     {
-        _managedWslWorkspaceService = managedWslWorkspaceService;
         InitializeComponent();
         _autoStartEnabled = settings.AutoStartEnabled;
         _startupModel = settings.PreferredModel;
@@ -105,7 +102,7 @@ public partial class MainWindow : Window
 
         _targetSelector.SelectedIndex = 0;
         _workspacePathBox.Text = settings.WorkspacePath;
-        _managedWslPicker.Service = _managedWslWorkspaceService;
+        _managedWslPicker.Service = managedWslWorkspaceService;
         _managedWslPicker.Distro = DefaultManagedWslDistro;
         _managedWslPicker.LinuxWorkspacePath = "/home/user/repo";
         _storageRootBox.Text = settings.StorageRoot;
@@ -166,8 +163,6 @@ public partial class MainWindow : Window
         get => _managedWslPicker.Distro;
         set => _managedWslPicker.Distro = value;
     }
-
-    internal IReadOnlyList<string> WslDistroOptions => _managedWslPicker.DistroOptions;
 
     public string LinuxWorkspacePath
     {
@@ -348,15 +343,49 @@ public partial class MainWindow : Window
     private async void OnOpened(object? sender, EventArgs e)
     {
         Opened -= OnOpened;
+        await StartDiagnosticsServerIfEnabledAsync();
         if (!_autoStartEnabled)
         {
-            await StartDiagnosticsServerIfEnabledAsync();
             SetSampleStatus("Idle. Choose an existing workspace, then use Start / Restart to start the embedded control.");
             return;
         }
 
-        await StartDiagnosticsServerIfEnabledAsync();
-        await StartFromPendingConfigurationAsync("Auto-starting built-in runtime path...", "auto-start");
+        if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage))
+        {
+            SetSampleStatus(errorMessage ?? "Debug host configuration is invalid.");
+            AppendDebugEntry(errorMessage ?? "auto-start configuration rejected");
+            return;
+        }
+
+        SetConfigurationEnabled(false);
+        _startButton.IsEnabled = false;
+        _resetButton.IsEnabled = false;
+        SetSampleStatus("Auto-starting built-in runtime path...");
+        AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
+            $"auto-start initializing control for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
+            pendingConfiguration.RuntimeConfiguration.WorkspacePath));
+
+        try
+        {
+            ApplyPendingConfiguration(pendingConfiguration);
+            await StartControlAndTrackStateAsync();
+            _activeSessionId = ControlSurface.ActiveSessionId;
+            UpdateNavigationStatus();
+            SetSampleStatus("Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
+            AppendDebugEntry(_activeSessionId is null ? "auto-start completed without an active session" : $"auto-start attached active session: {_activeSessionId}");
+        }
+        catch (Exception ex)
+        {
+            SetSampleStatus($"Start failed: {ex.Message}");
+            AppendDebugEntry($"auto-start failed: {ex.Message}");
+        }
+        finally
+        {
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
+            _resetButton.IsEnabled = true;
+            _runRemountProbeButton.IsEnabled = true;
+        }
     }
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
@@ -609,7 +638,7 @@ public partial class MainWindow : Window
 
     private async Task AppendVisibleContextWithStartupFallbackAsync(OpenCodeVisibleContext visibleContext)
     {
-        if (_controlStartupState is not (DebugControlStartupState.Unstarted or DebugControlStartupState.Reset))
+        if (_controlStartupState != DebugControlStartupState.Idle)
         {
             await ControlSurface.AppendVisibleContextAsync(visibleContext);
             return;
@@ -791,36 +820,6 @@ public partial class MainWindow : Window
         await NavigateToExistingSessionAsync(_navigationBackStack.Pop(), pushCurrent: false);
     }
 
-    private async void OnRefreshWslDistrosClick(object? sender, RoutedEventArgs e)
-    {
-        await RefreshManagedWslDistrosAsync();
-    }
-
-    private async void OnBrowseWslWorkspaceClick(object? sender, RoutedEventArgs e)
-    {
-        await BrowseManagedWslWorkspaceAsync();
-    }
-
-    private async void OnCheckWslPathClick(object? sender, RoutedEventArgs e)
-    {
-        await CheckManagedWslPathAsync();
-    }
-
-    internal Task RefreshManagedWslDistrosAsync()
-    {
-        return _managedWslPicker.RefreshDistrosAsync();
-    }
-
-    internal Task BrowseManagedWslWorkspaceAsync()
-    {
-        return _managedWslPicker.BrowseWorkspaceAsync();
-    }
-
-    internal Task CheckManagedWslPathAsync()
-    {
-        return _managedWslPicker.CheckPathAsync();
-    }
-
     private void WireManagedWslPickerEvents()
     {
         _targetSelector.SelectionChanged += (_, _) => _managedWslPicker.InvalidatePendingOperations();
@@ -900,13 +899,13 @@ public partial class MainWindow : Window
 
         try
         {
-            await ResetControlForNavigationAndTrackStateAsync();
+            await ResetControlAndTrackStateAsync();
             if (!TryConfigureControlForStart(out var errorMessage, sessionId))
             {
                 throw new InvalidOperationException(errorMessage ?? "Debug host configuration is invalid.");
             }
 
-            await StartControlForNavigationAndTrackStateAsync();
+            await StartControlAndTrackStateAsync();
             _activeSessionId = sessionId;
             ControlSurface.SetDraft(draftSeed ?? _navigationDrafts.GetValueOrDefault(sessionId) ?? OpenCodeEditablePrompt.Empty);
             SetSampleStatus($"Opened existing session {sessionId}.");
@@ -927,7 +926,6 @@ public partial class MainWindow : Window
 
     private void SetConfigurationEnabled(bool enabled)
     {
-        _configurationEnabled = enabled;
         _targetSelector.IsEnabled = enabled;
         _workspacePathBox.IsEnabled = enabled;
         _managedWslPicker.ConfigurationEnabled = enabled;
@@ -1110,16 +1108,6 @@ public partial class MainWindow : Window
         Dispatcher.UIThread.Post(() => AddDebugEntry(timestampedEntry));
     }
 
-    protected virtual Task ResetControlForNavigationAsync()
-    {
-        return ResetControlAsync();
-    }
-
-    protected virtual Task StartControlForNavigationAsync()
-    {
-        return StartControlAsync();
-    }
-
     protected virtual Task ResetControlAsync()
     {
         return ControlSurface.ResetAsync();
@@ -1133,13 +1121,7 @@ public partial class MainWindow : Window
     private async Task ResetControlAndTrackStateAsync()
     {
         await ResetControlAsync();
-        _controlStartupState = DebugControlStartupState.Reset;
-    }
-
-    private async Task ResetControlForNavigationAndTrackStateAsync()
-    {
-        await ResetControlForNavigationAsync();
-        _controlStartupState = DebugControlStartupState.Reset;
+        _controlStartupState = DebugControlStartupState.Idle;
     }
 
     private async Task StartControlAndTrackStateAsync()
@@ -1158,67 +1140,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task StartControlForNavigationAndTrackStateAsync()
-    {
-        var previous = _controlStartupState;
-        _controlStartupState = DebugControlStartupState.Starting;
-        try
-        {
-            await StartControlForNavigationAsync();
-            _controlStartupState = DebugControlStartupState.Started;
-        }
-        catch
-        {
-            _controlStartupState = previous;
-            throw;
-        }
-    }
-
     protected virtual Task ShutdownControlAsync()
     {
         return ControlSurface.ShutdownAsync();
-    }
-
-    private async Task StartFromPendingConfigurationAsync(string statusMessage, string logPrefix, string? existingSessionId = null)
-    {
-        if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage, existingSessionId))
-        {
-            SetSampleStatus(errorMessage ?? "Debug host configuration is invalid.");
-            AppendDebugEntry(errorMessage ?? $"{logPrefix} configuration rejected");
-            return;
-        }
-
-        SetConfigurationEnabled(false);
-        _startButton.IsEnabled = false;
-        _resetButton.IsEnabled = false;
-        _runRemountProbeButton.IsEnabled = false;
-        SetSampleStatus(statusMessage);
-        AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
-            $"{logPrefix} initializing control for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
-            pendingConfiguration.RuntimeConfiguration.WorkspacePath));
-
-        try
-        {
-            ApplyPendingConfiguration(pendingConfiguration);
-            await StartControlAndTrackStateAsync();
-            _activeSessionId = ControlSurface.ActiveSessionId;
-            UpdateNavigationStatus();
-            SetSampleStatus("Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
-            AppendDebugEntry(_activeSessionId is null ? $"{logPrefix} completed without an active session" : $"{logPrefix} attached active session: {_activeSessionId}");
-            SetConfigurationEnabled(true);
-            _startButton.IsEnabled = true;
-            _resetButton.IsEnabled = true;
-            _runRemountProbeButton.IsEnabled = true;
-        }
-        catch (Exception ex)
-        {
-            SetConfigurationEnabled(true);
-            _startButton.IsEnabled = true;
-            _resetButton.IsEnabled = true;
-            _runRemountProbeButton.IsEnabled = true;
-            SetSampleStatus($"Start failed: {ex.Message}");
-            AppendDebugEntry($"{logPrefix} failed: {ex.Message}");
-        }
     }
 
     private bool TryParseContextByteCount(out long byteCount, out string? errorMessage)
@@ -1357,9 +1281,8 @@ public partial class MainWindow : Window
 
     private enum DebugControlStartupState
     {
-        Unstarted,
+        Idle,
         Starting,
         Started,
-        Reset,
     }
 }

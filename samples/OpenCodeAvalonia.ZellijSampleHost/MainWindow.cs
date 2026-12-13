@@ -14,9 +14,9 @@ using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.SampleHostCommon;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
@@ -163,23 +163,18 @@ public sealed class MainWindow : Window
 
     private sealed record AllActiveSubagentSlotCleanupIntent(string SourcePaneId, AllActiveSubagentKey Key, long Generation);
 
-    private sealed record ZellijSampleCatalogTargetKey(
-        OpenCodeRuntimeAcquisitionKind AcquisitionKind,
-        ZellijSampleWorkspaceTargetKind TargetKind,
-        string? Authority,
-        string? EndpointIdentity);
+    // A null authority is the local runtime; each managed distro owns a separate catalog.
+    private readonly record struct ZellijSampleCatalogTargetKey(string? Authority);
 
     private sealed class ZellijSampleTargetModelCatalogState(ZellijSampleCatalogTargetKey key, string targetLabel)
     {
         public ZellijSampleCatalogTargetKey Key { get; } = key;
 
-        public string TargetLabel { get; set; } = targetLabel;
+        public string TargetLabel { get; } = targetLabel;
 
         public ZellijSampleModelCatalog Catalog { get; set; } = ZellijSampleModelCatalog.Loading;
 
         public Task<ZellijSampleModelCatalog>? LoadTask { get; set; }
-
-        public long Generation { get; set; }
     }
 
     private sealed record CatalogProviderItem(string ProviderId, string DisplayText);
@@ -187,8 +182,6 @@ public sealed class MainWindow : Window
     private sealed record CatalogModelItem(string ProviderId, string ModelId, string DisplayText);
 
     private sealed record CatalogVariantItem(string? Variant, string DisplayText);
-
-    private sealed record WorkspaceTargetChoice(ZellijSampleWorkspaceTargetKind Kind, OpenCodeRuntimeAcquisitionKind AcquisitionKind);
 
     private sealed record CatalogResolutionFailureContext(ZellijSampleWorkspaceReference Workspace, ZellijSampleModelCatalog Catalog);
 
@@ -618,7 +611,8 @@ public sealed class MainWindow : Window
     public bool ConfigurePaneForStart(string paneId, out string? errorMessage)
     {
         var pane = FindPane(paneId);
-        if (TryFindPaneOwner(pane, out var ownerTab) && IsWorkspaceRemovalPending(ownerTab))
+        var ownerTab = FindPaneOwner(pane);
+        if (IsWorkspaceRemovalPending(ownerTab))
         {
             errorMessage = $"Start blocked for {pane.Title} because workspace removal is pending for {ownerTab.Title}.";
             return false;
@@ -630,7 +624,21 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        return TryApplyPaneRuntimeConfiguration(pane, out errorMessage);
+        var workspace = GetEffectiveWorkspaceReference(ownerTab, pane);
+        if (!TryNormalizeWorkspaceReference(workspace, out var normalizedWorkspace, out errorMessage))
+        {
+            return false;
+        }
+
+        if (!HasResolvedFreshPaneModel(ownerTab, pane))
+        {
+            errorMessage = CreateUnresolvedModelDefaultStatus(ownerTab, normalizedWorkspace);
+            return false;
+        }
+
+        ApplyPaneRuntimeConfiguration(pane, normalizedWorkspace);
+        errorMessage = null;
+        return true;
     }
 
     internal Task StartPaneAsync(string paneId)
@@ -1381,12 +1389,6 @@ public sealed class MainWindow : Window
         }
     }
 
-    private void ObserveSourcePaneAllActiveChildSessions(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeSessionReference> references)
-    {
-        _ = references;
-        ObserveSourcePaneTaskSnapshot(sourcePane, sourcePane.Control.SessionBoundTasks);
-    }
-
     private void ObserveSourcePaneTaskSnapshot(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeSessionBoundTask> tasks)
     {
         ReconcileControlledSubagentNavigationPanesForSource(sourcePane);
@@ -1493,13 +1495,6 @@ public sealed class MainWindow : Window
         }
         _activeAllActiveSubagentKeys.Remove(key);
         StartAllActiveGraceTimer(sourcePane, task);
-    }
-
-    private bool HasAllActiveSubagentStateForSource(string sourcePaneId)
-    {
-        return _activeAllActiveSubagentKeys.Any(key => IsAllActiveSubagentKeyForSource(sourcePaneId, key))
-            || _terminalAllActiveSubagentKeys.Any(key => IsAllActiveSubagentKeyForSource(sourcePaneId, key))
-            || _allActiveSubagentGraceTimers.Keys.Any(key => IsAllActiveSubagentKeyForSource(sourcePaneId, key));
     }
 
     private void ObserveSourcePaneChildTaskLifecycles(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeChildTaskLifecycle> lifecycles)
@@ -2318,7 +2313,6 @@ public sealed class MainWindow : Window
         if (startedSessionChanged)
         {
             slot.IsStarted = false;
-            slot.StartupFailed = false;
             slot.StartupFailureKind = ZellijSampleStartupFailureKind.None;
         }
 
@@ -2338,7 +2332,6 @@ public sealed class MainWindow : Window
         slot.SessionRunTarget = null;
         slot.RestoredSessionBinding = null;
         slot.IsStarted = false;
-        slot.StartupFailed = false;
         slot.StartupFailureKind = ZellijSampleStartupFailureKind.None;
         slot.Control.AllowMonitorChildSessionApprovalActions = false;
         slot.Control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
@@ -2756,8 +2749,6 @@ public sealed class MainWindow : Window
                 var startupStatus = _statusText;
                 _statusText = HasRuntimeStartupFailed(pane)
                     ? $"Added {pane.Title} to {tab.Title}, but startup failed. {startupStatus} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
-                    : HasExternalRuntimeStartupFailed(pane)
-                    ? $"Added {pane.Title} to {tab.Title}, but external server startup failed. {startupStatus} Check the external OpenCode server endpoint/path, then try startup again."
                     : $"Added {pane.Title} to {tab.Title}, but startup is blocked. {startupStatus}";
             }
         }
@@ -2771,9 +2762,7 @@ public sealed class MainWindow : Window
             MarkPaneRuntimeStartupFailed(pane, ex);
             pane.IsOperationInProgress = false;
             UpdatePaneButtons(pane);
-            _statusText = HasRuntimeStartupFailed(pane)
-                ? $"Added {pane.Title} to {tab.Title}, but startup failed. {ex.Message} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
-                : $"Added {pane.Title} to {tab.Title}, but external server startup failed. {ex.Message} Check the external OpenCode server endpoint/path, then try startup again.";
+            _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {ex.Message} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.";
             await ShowPaneStartupFailureAsync(pane).ConfigureAwait(true);
         }
     }
@@ -2983,7 +2972,10 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            var startupCatalogTask = EnsureStartupModelCatalogAsync(forceRefresh: false, _defaultStartupCts.Token);
+            var startupCatalogTask = EnsureModelCatalogAsync(
+                GetPrimaryWorkspace()?.Workspace ?? ZellijSampleWorkspaceReference.Local(_settings.WorkspacePath),
+                forceRefresh: false,
+                _defaultStartupCts.Token);
             await StartSeededPanesAsync(_defaultStartupCts.Token, startupCatalogTask).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (_defaultStartupCts.IsCancellationRequested)
@@ -5507,69 +5499,51 @@ public sealed class MainWindow : Window
 
         var ownerTab = FindPaneOwner(pane);
         var workspace = NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(ownerTab, pane));
-        var includeFreshPreferredModel = !NeedsFreshModelCatalogResolution(pane) || HasResolvedFreshPaneModel(ownerTab, pane);
-        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, workspace, includeFreshPreferredModel);
-        pane.AppliedWorkspacePath = workspace.DisplayPath;
-        pane.AppliedWorkspace = workspace;
+        ApplyPaneRuntimeConfiguration(pane, workspace, HasResolvedFreshPaneModel(ownerTab, pane), preserveDisplayChrome: true);
     }
 
-    private bool TryApplyPaneRuntimeConfiguration(ZellijSamplePane pane, out string? errorMessage)
-    {
-        var ownerTab = FindPaneOwner(pane);
-        var workspace = GetEffectiveWorkspaceReference(ownerTab, pane);
-        if (!TryNormalizeWorkspaceReference(workspace, out var normalizedWorkspace, out errorMessage))
-        {
-            return false;
-        }
-
-        if (NeedsExplicitFreshModel(pane) || !HasResolvedFreshPaneModel(ownerTab, pane))
-        {
-            errorMessage = CreateUnresolvedModelDefaultStatus(ownerTab, normalizedWorkspace);
-            return false;
-        }
-
-        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspace);
-        pane.AppliedWorkspacePath = normalizedWorkspace.DisplayPath;
-        pane.AppliedWorkspace = normalizedWorkspace;
-        pane.Control.HeaderTitle = ResolvePaneHeaderTitleOverride(pane);
-        pane.Control.PlaceholderText = $"Prompt {ResolvePaneDisplayTitle(pane)}";
-        errorMessage = null;
-        return true;
-    }
-
-    private void ApplyPaneRuntimeConfiguration(ZellijSamplePane pane, ZellijSampleWorkspaceReference normalizedWorkspace)
-    {
-        pane.Control.RuntimeConfiguration = CreateRuntimeConfiguration(pane, normalizedWorkspace);
-        pane.AppliedWorkspacePath = normalizedWorkspace.DisplayPath;
-        pane.AppliedWorkspace = normalizedWorkspace;
-        pane.Control.HeaderTitle = ResolvePaneHeaderTitleOverride(pane);
-        pane.Control.PlaceholderText = $"Prompt {ResolvePaneDisplayTitle(pane)}";
-    }
-
-    private OpenCodeRuntimeConfiguration CreateRuntimeConfiguration(
+    private void ApplyPaneRuntimeConfiguration(
         ZellijSamplePane pane,
         ZellijSampleWorkspaceReference workspace,
-        bool includeFreshPreferredModel = true)
+        bool includeFreshPreferredModel = true,
+        bool preserveDisplayChrome = false)
     {
         var sessionRunTarget = string.IsNullOrWhiteSpace(pane.RestoredSessionId)
             ? null
             : pane.SessionRunTarget;
-        return new OpenCodeRuntimeConfiguration
+        pane.Control.RuntimeConfiguration = CreateWorkspaceRuntimeConfiguration(
+            workspace,
+            pane.RestoredSessionId,
+            ToModelSelection(sessionRunTarget) ?? (pane.RestoredSessionId is null && includeFreshPreferredModel ? pane.PreferredModel : null),
+            sessionRunTarget?.Agent);
+        pane.AppliedWorkspace = workspace;
+        if (!preserveDisplayChrome)
+        {
+            pane.Control.HeaderTitle = ResolvePaneHeaderTitleOverride(pane);
+            pane.Control.PlaceholderText = $"Prompt {ResolvePaneDisplayTitle(pane)}";
+        }
+    }
+
+    private OpenCodeRuntimeConfiguration CreateWorkspaceRuntimeConfiguration(
+        ZellijSampleWorkspaceReference workspace,
+        string? existingSessionId = null,
+        OpenCodeModelSelection? preferredModel = null,
+        string? preferredAgent = null) =>
+        new()
         {
             WorkspacePath = workspace.DisplayPath,
-            ServerEndpoint = workspace.ServerEndpoint,
-            ServerWorkspacePath = workspace.ServerEndpoint is null ? null : workspace.ServerPath,
             AcquisitionKind = workspace.AcquisitionKind,
-            ExecutionTarget = workspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro
-                ? new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, workspace.Authority, workspace.ServerPath)
+            ExecutionTarget = workspace.Authority is { } distro
+                ? new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, distro, workspace.ExecutionPath)
                 : null,
-            PrivateSidecarStateRoot = ResolveCurrentRidPrivateSidecarStateRoot(workspace),
-            ExistingSessionId = pane.RestoredSessionId,
+            PrivateSidecarStateRoot = workspace.Authority is null && !string.IsNullOrWhiteSpace(_settings.EnvironmentRoot)
+                ? Path.Combine(_settings.EnvironmentRoot, "sidecar-state")
+                : null,
             RestoreLatestAutosaveOnStart = false,
-            PreferredModel = ToModelSelection(sessionRunTarget) ?? (pane.RestoredSessionId is null && includeFreshPreferredModel ? pane.PreferredModel : null),
-            PreferredAgent = sessionRunTarget?.Agent,
+            ExistingSessionId = existingSessionId,
+            PreferredModel = preferredModel,
+            PreferredAgent = preferredAgent,
         };
-    }
 
     private bool IsPaneVisibleInActiveArrangement(ZellijSamplePane pane)
     {
@@ -5627,15 +5601,7 @@ public sealed class MainWindow : Window
             : new OpenCodeModelSelection(runTarget.ProviderId, runTarget.ModelId, runTarget.Variant);
     }
 
-    private async Task EnsureStartupModelCatalogAsync(bool forceRefresh, CancellationToken cancellationToken)
-    {
-        await EnsureModelCatalogAsync(
-            GetPrimaryWorkspace()?.Workspace ?? ZellijSampleWorkspaceReference.Local(_settings.WorkspacePath),
-            forceRefresh,
-            cancellationToken).ConfigureAwait(true);
-    }
-
-    private bool NeedsExplicitFreshModel(ZellijSamplePane pane)
+    private static bool NeedsExplicitFreshModel(ZellijSamplePane pane)
     {
         return pane.RestoredSessionId is null && pane.PreferredModel is null;
     }
@@ -5663,58 +5629,21 @@ public sealed class MainWindow : Window
             && Equals(preferredModel, resolvedModel);
     }
 
-    private bool IsWorkspaceModelCatalogCompatibleWithPrimary(ZellijSampleWorkspaceReference workspace)
-    {
-        return GetPrimaryWorkspace() is { } primary
-            && WorkspaceModelCatalogSourcesEqual(primary.Workspace, workspace);
-    }
-
-    private static bool WorkspaceModelCatalogSourcesEqual(ZellijSampleWorkspaceReference left, ZellijSampleWorkspaceReference right)
-    {
-        return CatalogTargetKeysEqual(CreateCatalogTargetKey(left), CreateCatalogTargetKey(right));
-    }
-
     private ZellijSampleTargetModelCatalogState GetCatalogState(ZellijSampleWorkspaceReference workspace)
     {
-        var normalizedWorkspace = NormalizeWorkspaceReference(workspace);
-        var key = CreateCatalogTargetKey(normalizedWorkspace);
+        var key = CreateCatalogTargetKey(workspace);
         if (_modelCatalogs.TryGetValue(key, out var state))
         {
-            state.TargetLabel = normalizedWorkspace.TargetLabel;
             return state;
         }
 
-        state = new ZellijSampleTargetModelCatalogState(key, normalizedWorkspace.TargetLabel);
+        state = new ZellijSampleTargetModelCatalogState(key, workspace.TargetLabel);
         _modelCatalogs[key] = state;
         return state;
     }
 
-    private static ZellijSampleCatalogTargetKey CreateCatalogTargetKey(ZellijSampleWorkspaceReference workspace)
-    {
-        var normalizedWorkspace = NormalizeWorkspaceReference(workspace);
-        return new ZellijSampleCatalogTargetKey(
-            normalizedWorkspace.AcquisitionKind,
-            normalizedWorkspace.TargetKind,
-            normalizedWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? normalizedWorkspace.Authority?.Trim() : null,
-            normalizedWorkspace.ServerEndpoint?.ToString());
-    }
-
-    private static bool CatalogTargetKeysEqual(ZellijSampleCatalogTargetKey left, ZellijSampleCatalogTargetKey right)
-    {
-        return left.AcquisitionKind == right.AcquisitionKind
-            && left.TargetKind == right.TargetKind
-            && string.Equals(left.Authority, right.Authority, StringComparison.Ordinal)
-            && string.Equals(left.EndpointIdentity, right.EndpointIdentity, StringComparison.Ordinal);
-    }
-
-    private static bool IsTerminalCatalogStatus(ZellijSampleModelCatalogStatus status)
-    {
-        return status is ZellijSampleModelCatalogStatus.Loaded
-            or ZellijSampleModelCatalogStatus.Empty
-            or ZellijSampleModelCatalogStatus.Failed
-            or ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed
-            or ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed;
-    }
+    private static ZellijSampleCatalogTargetKey CreateCatalogTargetKey(ZellijSampleWorkspaceReference workspace) =>
+        new(workspace.Authority);
 
     private Func<OpenCodeRuntimeConfiguration, string?, CancellationToken, Task<OpenCodeSessionCapabilities>>? CreateModelCatalogCapabilityLoaderForTesting()
     {
@@ -5742,7 +5671,7 @@ public sealed class MainWindow : Window
             return state.Catalog;
         }
 
-        if (!forceRefresh && IsTerminalCatalogStatus(state.Catalog.Status))
+        if (!forceRefresh && state.Catalog.Status != ZellijSampleModelCatalogStatus.Loading)
         {
             return state.Catalog;
         }
@@ -5752,22 +5681,18 @@ public sealed class MainWindow : Window
             return state.Catalog;
         }
 
-        var generation = unchecked(state.Generation + 1);
-        state.Generation = generation;
-        state.TargetLabel = normalizedWorkspace.TargetLabel;
         state.Catalog = ZellijSampleModelCatalog.Loading;
         _statusText = $"Loading model catalog for {normalizedWorkspace.TargetLabel}...";
         var loadTask = ZellijSampleModelCatalogLoader.LoadAsync(
-            normalizedWorkspace,
+            CreateWorkspaceRuntimeConfiguration(normalizedWorkspace),
             _paneStorageRoot,
-            ResolveCurrentRidPrivateSidecarStateRoot(normalizedWorkspace),
             CreateModelCatalogCapabilityLoaderForTesting(),
             cancellationToken);
         state.LoadTask = loadTask;
         try
         {
             var catalog = await loadTask.ConfigureAwait(true);
-            if (state.Generation == generation && ReferenceEquals(state.LoadTask, loadTask))
+            if (ReferenceEquals(state.LoadTask, loadTask))
             {
                 state.Catalog = catalog;
                 state.LoadTask = null;
@@ -5781,7 +5706,7 @@ public sealed class MainWindow : Window
         }
         finally
         {
-            if (state.Generation == generation && ReferenceEquals(state.LoadTask, loadTask))
+            if (ReferenceEquals(state.LoadTask, loadTask))
             {
                 state.LoadTask = null;
             }
@@ -5794,12 +5719,6 @@ public sealed class MainWindow : Window
         if (catalog.Status == ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed)
         {
             _statusText = $"Could not start the built-in OpenCode sidecar while loading the model catalog for {state.TargetLabel}. {catalog.ErrorMessage} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.";
-            return;
-        }
-
-        if (catalog.Status == ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed)
-        {
-            _statusText = $"Could not load the model catalog from the external OpenCode server for {state.TargetLabel}. {catalog.ErrorMessage}";
             return;
         }
 
@@ -5822,7 +5741,7 @@ public sealed class MainWindow : Window
 
         var repaired = 0;
         var usedFirstRowFallback = false;
-        foreach (var tab in _tabs.Where(tab => CatalogTargetKeysEqual(state.Key, CreateCatalogTargetKey(tab.Workspace))))
+        foreach (var tab in _tabs.Where(tab => state.Key == CreateCatalogTargetKey(tab.Workspace)))
         {
             var previousDefault = tab.WorkspaceDefaultModel;
             tab.WorkspaceDefaultModel = ResolveCatalogBackedSelection(catalog, previousDefault, out var usedFallback);
@@ -5832,7 +5751,7 @@ public sealed class MainWindow : Window
                 repaired++;
             }
 
-            foreach (var pane in tab.Panes.Where(pane => pane.RestoredSessionId is null && CatalogTargetKeysEqual(state.Key, CreateCatalogTargetKey(GetEffectiveWorkspaceReference(tab, pane)))))
+            foreach (var pane in tab.Panes.Where(pane => pane.RestoredSessionId is null && state.Key == CreateCatalogTargetKey(GetEffectiveWorkspaceReference(tab, pane))))
             {
                 var previousModel = pane.PreferredModel;
                 pane.PreferredModel = ResolveCatalogBackedSelection(catalog, pane.PreferredModel ?? tab.WorkspaceDefaultModel, out var paneUsedFallback);
@@ -5918,7 +5837,7 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        var ownerAndPaneTargetsMatch = CatalogTargetKeysEqual(CreateCatalogTargetKey(ownerTab.Workspace), CreateCatalogTargetKey(workspace));
+        var ownerAndPaneTargetsMatch = CreateCatalogTargetKey(ownerTab.Workspace) == CreateCatalogTargetKey(workspace);
         if (!catalog.HasRows)
         {
             if (ownerAndPaneTargetsMatch)
@@ -5995,7 +5914,6 @@ public sealed class MainWindow : Window
             ZellijSampleModelCatalogStatus.Loading => $"Start blocked for {ownerTab.Title} while the {state.TargetLabel} model catalog is loading.",
             ZellijSampleModelCatalogStatus.Empty => $"Start blocked for {ownerTab.Title} because OpenCode did not report any provider/model options for {state.TargetLabel}. Retry after checking provider configuration.",
             ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed => $"Start blocked for {ownerTab.Title} because built-in OpenCode sidecar startup failed while loading the {state.TargetLabel} model catalog. Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.",
-            ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed => $"Start blocked for {ownerTab.Title} because the external OpenCode server model catalog failed to load for {state.TargetLabel}. {state.Catalog.ErrorMessage}",
             ZellijSampleModelCatalogStatus.Failed => $"Start blocked for {ownerTab.Title} because model catalog resolution for {state.TargetLabel} failed before applying runtime configuration. {FormatCatalogFailureReason(state.Catalog)} {CreateCatalogFailureRetryGuidance(state.Catalog)}",
             _ => $"Start blocked for {ownerTab.Title} until a catalog-backed workspace default model is selected for {state.TargetLabel}.",
         };
@@ -6104,35 +6022,21 @@ public sealed class MainWindow : Window
             .Select(static result => result.Pane.Title)
             .Concat(blockedFreshPanes.Where(static result => HasRuntimeStartupFailed(result.Pane)).Select(static result => result.Pane.Title))
             .ToArray();
-        var externalRuntimeStartupFailedPanes = results
-            .Where(static result => !result.Started && HasExternalRuntimeStartupFailed(result.Pane))
-            .Select(static result => result.Pane.Title)
-            .Concat(blockedFreshPanes.Where(static result => HasExternalRuntimeStartupFailed(result.Pane)).Select(static result => result.Pane.Title))
-            .ToArray();
         var configurationBlockedPanes = results
             .Where(static result => !result.Started && result.Pane.StartupFailureKind == ZellijSampleStartupFailureKind.ConfigurationBlocked)
             .Select(static result => result.Pane.Title)
             .Concat(blockedFreshPanes.Where(static result => result.Pane.StartupFailureKind == ZellijSampleStartupFailureKind.ConfigurationBlocked).Select(static result => result.Pane.Title))
             .ToArray();
-        var failedPanes = runtimeStartupFailedPanes.Concat(externalRuntimeStartupFailedPanes).Concat(configurationBlockedPanes).ToArray();
-
-        if (failedPanes.Length > 0)
+        if (runtimeStartupFailedPanes.Length > 0 || configurationBlockedPanes.Length > 0)
         {
-            if (runtimeStartupFailedPanes.Length > 0 && externalRuntimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length == 0 && blockedFreshPanes.Any(static result => HasRuntimeStartupFailed(result.Pane)))
+            if (configurationBlockedPanes.Length == 0 && blockedFreshPanes.Any(static result => HasRuntimeStartupFailed(result.Pane)))
             {
                 var firstBlocked = blockedFreshPanes[0];
                 _statusText = $"Default pane startup blocked {runtimeStartupFailedPanes.Length} pane(s) after built-in sidecar catalog bootstrap failed. {CreateUnresolvedModelDefaultStatus(firstBlocked.OwnerTab, GetEffectiveWorkspaceReference(firstBlocked.OwnerTab, firstBlocked.Pane))}";
                 return;
             }
 
-            if (externalRuntimeStartupFailedPanes.Length > 0 && runtimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length == 0 && blockedFreshPanes.Any(static result => HasExternalRuntimeStartupFailed(result.Pane)))
-            {
-                var firstBlocked = blockedFreshPanes[0];
-                _statusText = $"Default pane startup blocked {externalRuntimeStartupFailedPanes.Length} pane(s) after external OpenCode server catalog bootstrap failed. {CreateUnresolvedModelDefaultStatus(firstBlocked.OwnerTab, GetEffectiveWorkspaceReference(firstBlocked.OwnerTab, firstBlocked.Pane))}";
-                return;
-            }
-
-            if (runtimeStartupFailedPanes.Length == 0 && externalRuntimeStartupFailedPanes.Length == 0 && configurationBlockedPanes.Length > 0)
+            if (runtimeStartupFailedPanes.Length == 0)
             {
                 var blockReason = blockedFreshPanes.Count > 0
                     ? CreateUnresolvedModelDefaultStatus(blockedFreshPanes[0].OwnerTab, GetEffectiveWorkspaceReference(blockedFreshPanes[0].OwnerTab, blockedFreshPanes[0].Pane))
@@ -6141,12 +6045,12 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            var runtimeFailureCount = runtimeStartupFailedPanes.Length + externalRuntimeStartupFailedPanes.Length;
-            var runtimeFailureTitles = string.Join(", ", runtimeStartupFailedPanes.Concat(externalRuntimeStartupFailedPanes));
+            var runtimeFailureCount = runtimeStartupFailedPanes.Length;
+            var runtimeFailureTitles = string.Join(", ", runtimeStartupFailedPanes);
             _statusText = configurationBlockedPanes.Length > 0
                 ? $"Default pane startup finished with {started} started, {runtimeFailureCount} failed ({runtimeFailureTitles}), {configurationBlockedPanes.Length} configuration-blocked ({string.Join(", ", configurationBlockedPanes)}), and {skipped} skipped."
                 : $"Default pane startup finished with {started} started, {runtimeFailureCount} failed ({runtimeFailureTitles}), and {skipped} skipped.";
-            await ShowSeededStartupFailuresAsync(results.Where(static result => !result.Started && (HasRuntimeStartupFailed(result.Pane) || HasExternalRuntimeStartupFailed(result.Pane))).Select(static result => result.Pane)).ConfigureAwait(true);
+            await ShowSeededStartupFailuresAsync(results.Where(static result => !result.Started && HasRuntimeStartupFailed(result.Pane)).Select(static result => result.Pane)).ConfigureAwait(true);
             return;
         }
 
@@ -6368,8 +6272,6 @@ public sealed class MainWindow : Window
     {
         var message = HasRuntimeStartupFailed(pane)
             ? $"{pane.Title} did not start. The pane is off; restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
-            : HasExternalRuntimeStartupFailed(pane)
-            ? $"{pane.Title} did not start. The pane is off; check the external OpenCode server endpoint/path, then try startup again."
             : $"{pane.Title} did not start because configuration is not ready. The pane is off; resolve the model catalog/default or workspace configuration, then start it again.";
         return ShowModalMessageAsync(new ZellijSampleModalMessage(
             $"Failed to start {pane.Title}",
@@ -6381,8 +6283,6 @@ public sealed class MainWindow : Window
     {
         var message = HasRuntimeStartupFailed(pane)
             ? $"{pane.Title} could not switch to workspace '{attemptedWorkspace.DisplayLabel}'. The pane is off on that attempted target; restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
-            : HasExternalRuntimeStartupFailed(pane)
-            ? $"{pane.Title} could not switch to workspace '{attemptedWorkspace.DisplayLabel}'. The pane is off on that attempted external endpoint target; check the external OpenCode server endpoint/path, then try startup again."
             : $"{pane.Title} could not switch to workspace '{attemptedWorkspace.DisplayLabel}'. The pane is off; resolve the model catalog/default or workspace configuration, then start it again.";
         return ShowModalMessageAsync(new ZellijSampleModalMessage(
             $"Failed to switch {pane.Title} workspace",
@@ -6404,11 +6304,7 @@ public sealed class MainWindow : Window
             failures.Select(pane => pane.LastStartupErrorDetails ?? CreateStartupFailureDetails(pane, null, _statusText)));
         return ShowModalMessageAsync(new ZellijSampleModalMessage(
             "Default pane startup failures",
-            failures.All(HasRuntimeStartupFailed)
-                ? $"{failures.Length} seeded pane(s) failed to start after the parallel startup attempt completed: {titles}. Failed panes are off; restart the app or use a host-level runtime reset before trying built-in sidecar startup again."
-                : failures.All(HasExternalRuntimeStartupFailed)
-                ? $"{failures.Length} seeded pane(s) failed to start after the parallel startup attempt completed: {titles}. Failed external endpoint panes are off; check the external OpenCode server endpoint/path, then try startup again."
-                : $"{failures.Length} seeded pane(s) failed to start after the parallel startup attempt completed: {titles}. Failed built-in sidecar panes require app restart or a host-level runtime reset; external endpoint panes can be retried after checking the external OpenCode server endpoint/path.",
+            $"{failures.Length} seeded pane(s) failed to start after the parallel startup attempt completed: {titles}. Failed panes are off; restart the app or use a host-level runtime reset before trying built-in sidecar startup again.",
             details));
     }
 
@@ -6444,13 +6340,7 @@ public sealed class MainWindow : Window
             builder.AppendLine($"Runtime target: {configuration.ExecutionTarget?.Kind.ToString() ?? "CurrentProcess"}");
             builder.AppendLine($"Runtime target authority: {configuration.ExecutionTarget?.Authority ?? "(none)"}");
             builder.AppendLine($"Runtime target server path: {configuration.ExecutionTarget?.WorkspacePath ?? "(none)"}");
-            builder.AppendLine($"Runtime server endpoint: {(configuration.ServerEndpoint is null ? "runtime-owned or built-in sidecar" : "host-supplied endpoint")}");
-            if (configuration.ServerEndpoint is not null)
-            {
-                builder.AppendLine($"Runtime external endpoint URL: {configuration.ServerEndpoint}");
-                builder.AppendLine($"Runtime external server path: {configuration.ServerWorkspacePath ?? "(none)"}");
-            }
-
+            builder.AppendLine("Runtime server endpoint: runtime-owned or built-in sidecar");
             builder.AppendLine($"Runtime hostname: {configuration.Hostname}");
             builder.AppendLine($"Runtime port: {configuration.Port}");
             builder.AppendLine($"Runtime pure mode: {configuration.PureMode}");
@@ -6487,8 +6377,7 @@ public sealed class MainWindow : Window
         builder.AppendLine($"Desired/effective catalog target kind: {normalizedWorkspace.TargetKind}");
         builder.AppendLine($"Desired/effective catalog authority: {normalizedWorkspace.Authority ?? "(none)"}");
         builder.AppendLine($"Desired/effective catalog display path: {normalizedWorkspace.DisplayPath}");
-        builder.AppendLine($"Desired/effective catalog server path: {normalizedWorkspace.ServerPath}");
-        builder.AppendLine($"Desired/effective catalog server endpoint: {normalizedWorkspace.ServerEndpoint?.ToString() ?? "(none)"}");
+        builder.AppendLine($"Desired/effective catalog server path: {normalizedWorkspace.ExecutionPath}");
         builder.AppendLine($"Catalog status: {catalog.Status}");
         builder.AppendLine($"Catalog failure reason: {catalog.ErrorMessage ?? "(none)"}");
     }
@@ -7355,10 +7244,10 @@ public sealed class MainWindow : Window
             MinWidth = 440,
         };
         AutomationProperties.SetName(pathBox, $"Workspace path entry for {pane.Title}");
-        var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind, currentWorkspace.AcquisitionKind);
+        var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind);
         var managedWslPicker = CreateManagedWslWorkspacePicker(
             currentWorkspace.Authority,
-            currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty,
+            currentWorkspace.Authority is null ? string.Empty : currentWorkspace.ExecutionPath,
             $"Managed WSL picker for {pane.Title}");
 
         var errorText = new TextBlock
@@ -7386,8 +7275,7 @@ public sealed class MainWindow : Window
         browseButton.Click += async (_, _) =>
         {
             errorText.Text = string.Empty;
-            var initialFolderPath = ResolveDirectoryPickerStartPath(pathBox.Text);
-            var localPath = await PickPaneWorkspaceFolderPathAsync(dialog, pane, initialFolderPath).ConfigureAwait(true);
+            var localPath = await PickPaneWorkspaceFolderPathAsync(dialog, pane, pathBox.Text).ConfigureAwait(true);
             if (!string.IsNullOrWhiteSpace(localPath))
             {
                 pathBox.Text = localPath;
@@ -7452,7 +7340,7 @@ public sealed class MainWindow : Window
             {
                 if (PaneWorkspaceFolderPickerForTesting is { } picker)
                 {
-                    return await picker(owner, targetPane, initialFolderPath).ConfigureAwait(true);
+                    return await picker(owner, targetPane, OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartPath(initialFolderPath)).ConfigureAwait(true);
                 }
 
                 var options = new FolderPickerOpenOptions
@@ -7460,7 +7348,7 @@ public sealed class MainWindow : Window
                     Title = $"Select workspace for {targetPane.Title}",
                     AllowMultiple = false,
                 };
-                options.SuggestedStartLocation = await ResolveSuggestedStartLocationAsync(owner, initialFolderPath).ConfigureAwait(true);
+                options.SuggestedStartLocation = await OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(owner.StorageProvider, initialFolderPath).ConfigureAwait(true);
 
                 var folders = await owner.StorageProvider.OpenFolderPickerAsync(options).ConfigureAwait(true);
                 return folders.FirstOrDefault()?.TryGetLocalPath();
@@ -7538,9 +7426,7 @@ public sealed class MainWindow : Window
         var previousOverride = pane.WorkspaceOverride;
         var previousOverrideReference = pane.WorkspaceOverrideReference;
         var previousConfiguration = pane.Control.RuntimeConfiguration;
-        var previousAppliedWorkspacePath = pane.AppliedWorkspacePath;
         var previousAppliedWorkspace = pane.AppliedWorkspace;
-        var previousStartupFailed = pane.StartupFailed;
         var previousStartupFailureKind = pane.StartupFailureKind;
         var previousStartupErrorDetails = pane.LastStartupErrorDetails;
         var previousHasRecordedUserPrompt = pane.HasRecordedUserPrompt;
@@ -7580,10 +7466,8 @@ public sealed class MainWindow : Window
                     pane.WorkspaceOverride = previousOverride;
                     pane.WorkspaceOverrideReference = previousOverrideReference;
                     pane.Control.RuntimeConfiguration = previousConfiguration;
-                    pane.AppliedWorkspacePath = previousAppliedWorkspacePath;
                     pane.AppliedWorkspace = previousAppliedWorkspace;
                     pane.IsStarted = wasStarted;
-                    pane.StartupFailed = previousStartupFailed;
                     pane.StartupFailureKind = previousStartupFailureKind;
                     pane.LastStartupErrorDetails = previousStartupErrorDetails;
                     pane.HasRecordedUserPrompt = previousHasRecordedUserPrompt;
@@ -7661,9 +7545,7 @@ public sealed class MainWindow : Window
             pane.IsStarted = false;
             MarkPaneRuntimeStartupFailed(pane, ex);
             pane.HasRecordedUserPrompt = false;
-            _statusText = HasExternalRuntimeStartupFailed(pane)
-                ? $"Failed to switch {pane.Title} workspace. The pane is off on attempted workspace '{normalizedWorkspace.DisplayLabel}'; check the external OpenCode server endpoint/path, then try startup again. {ex.Message}"
-                : $"Failed to switch {pane.Title} workspace. The pane is off on attempted workspace '{normalizedWorkspace.DisplayLabel}'; restart the app or use a host-level runtime reset before trying built-in sidecar startup again. {ex.Message}";
+            _statusText = $"Failed to switch {pane.Title} workspace. The pane is off on attempted workspace '{normalizedWorkspace.DisplayLabel}'; restart the app or use a host-level runtime reset before trying built-in sidecar startup again. {ex.Message}";
             await ShowPaneWorkspaceSwitchFailureAsync(pane, normalizedWorkspace).ConfigureAwait(true);
             return false;
         }
@@ -7740,8 +7622,6 @@ public sealed class MainWindow : Window
             RequestRender("inactive pane workspace retargeted");
             var status = HasRuntimeStartupFailed(pane)
                 ? $"Retargeted {pane.Title} to workspace '{normalizedWorkspace.DisplayLabel}'. Built-in sidecar startup is still blocked until app restart or an explicit host-level runtime reset."
-                : HasExternalRuntimeStartupFailed(pane)
-                ? $"Retargeted {pane.Title} to workspace '{normalizedWorkspace.DisplayLabel}'. External runtime startup may still fail until the endpoint/path is fixed."
                 : $"Retargeted {pane.Title} to workspace '{normalizedWorkspace.DisplayLabel}' without starting the pane.";
             _statusText = FormatStatusWithWorkspaceWarning(status, pathWarning);
             MarkShellStateDirty($"inactive pane workspace retargeted {pane.Id}", ShellStateSaveUrgency.Immediate);
@@ -8151,8 +8031,7 @@ public sealed class MainWindow : Window
         browseButton.Click += async (_, _) =>
         {
             statusText.Text = string.Empty;
-            var initialFolderPath = ResolveDirectoryPickerStartPath(pathBox.Text);
-            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, ActiveTab, "Choose new workspace path", initialFolderPath, statusText).ConfigureAwait(true);
+            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, ActiveTab, "Choose new workspace path", pathBox.Text, statusText).ConfigureAwait(true);
             if (!string.IsNullOrWhiteSpace(selectedPath))
             {
                 pathBox.Text = selectedPath;
@@ -8389,7 +8268,6 @@ public sealed class MainWindow : Window
             ZellijSampleModelCatalogStatus.Loading => $"Loading model catalog for {state.TargetLabel}...",
             ZellijSampleModelCatalogStatus.Empty => $"OpenCode did not report any provider/model options for {state.TargetLabel}.",
             ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed => $"Built-in OpenCode sidecar startup failed while loading the {state.TargetLabel} model catalog. Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.",
-            ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed => $"External OpenCode server model catalog failed to load for {state.TargetLabel}. {state.Catalog.ErrorMessage}",
             ZellijSampleModelCatalogStatus.Failed => $"Could not load the model catalog for {state.TargetLabel}. Retry after checking provider configuration.",
             _ when tab.WorkspaceDefaultModel is not null && !state.Catalog.TryResolveSelection(tab.WorkspaceDefaultModel, out _) =>
                 "The persisted default is no longer in the loaded catalog. Choose a valid replacement before applying.",
@@ -8488,15 +8366,13 @@ public sealed class MainWindow : Window
         }
     }
 
-    private static ComboBox CreateWorkspaceTargetSelector(
-        ZellijSampleWorkspaceTargetKind targetKind,
-        OpenCodeRuntimeAcquisitionKind acquisitionKind = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
+    private static ComboBox CreateWorkspaceTargetSelector(ZellijSampleWorkspaceTargetKind targetKind)
     {
         var selector = new ComboBox { MinWidth = 240 };
         selector.ItemsSource = new[]
         {
-            new ComboBoxItem { Content = "Windows/local current RID", Tag = new WorkspaceTargetChoice(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid) },
-            new ComboBoxItem { Content = "Managed Ubuntu WSL", Tag = new WorkspaceTargetChoice(ZellijSampleWorkspaceTargetKind.WslDistro, OpenCodeRuntimeAcquisitionKind.ManagedWsl) },
+            new ComboBoxItem { Content = "Windows/local current RID", Tag = ZellijSampleWorkspaceTargetKind.LocalCurrentRid },
+            new ComboBoxItem { Content = "Managed Ubuntu WSL", Tag = ZellijSampleWorkspaceTargetKind.WslDistro },
         };
         selector.SelectedIndex = targetKind == ZellijSampleWorkspaceTargetKind.WslDistro
             ? 1
@@ -8538,10 +8414,10 @@ public sealed class MainWindow : Window
 
     private static bool IsManagedWslTargetSelected(ComboBox targetSelector)
     {
-        return targetSelector.SelectedItem is ComboBoxItem { Tag: WorkspaceTargetChoice { Kind: ZellijSampleWorkspaceTargetKind.WslDistro } };
+        return targetSelector.SelectedItem is ComboBoxItem { Tag: ZellijSampleWorkspaceTargetKind.WslDistro };
     }
 
-    private async Task<ZellijSampleWorkspaceReference?> TryReadWorkspaceDialogReferenceAsync(
+    private static async Task<ZellijSampleWorkspaceReference?> TryReadWorkspaceDialogReferenceAsync(
         ComboBox targetSelector,
         string? displayPath,
         ManagedWslWorkspacePicker managedWslPicker,
@@ -8549,9 +8425,9 @@ public sealed class MainWindow : Window
     {
         if (!IsManagedWslTargetSelected(targetSelector))
         {
-            if (TryReadWorkspaceDialogReference(targetSelector, displayPath, null, null, out var localWorkspace, out var localError))
+            if (TryNormalizeExistingWorkspacePath(displayPath, out var normalizedPath, out var localError))
             {
-                return localWorkspace;
+                return ZellijSampleWorkspaceReference.Local(normalizedPath);
             }
 
             statusText.Text = localError;
@@ -8573,32 +8449,6 @@ public sealed class MainWindow : Window
 
         statusText.Text = errorMessage;
         return null;
-    }
-
-    private static bool TryReadWorkspaceDialogReference(
-        ComboBox targetSelector,
-        string? displayPath,
-        string? authority,
-        string? serverPath,
-        out ZellijSampleWorkspaceReference workspace,
-        out string? errorMessage)
-    {
-        var targetChoice = targetSelector.SelectedItem is ComboBoxItem { Tag: WorkspaceTargetChoice selectedChoice }
-            ? selectedChoice
-            : new WorkspaceTargetChoice(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid);
-        if (targetChoice.Kind == ZellijSampleWorkspaceTargetKind.WslDistro)
-        {
-            return TryCreateManagedWslWorkspaceReference(displayPath, authority, serverPath, out workspace, out errorMessage);
-        }
-
-        if (!TryNormalizeExistingWorkspacePath(displayPath, out var normalizedPath, out errorMessage))
-        {
-            workspace = ZellijSampleWorkspaceReference.Local(displayPath ?? string.Empty);
-            return false;
-        }
-
-        workspace = ZellijSampleWorkspaceReference.Local(normalizedPath);
-        return true;
     }
 
     private static OpenCodeModelSelection? TryReadCatalogSelection(ComboBox providerSelector, ComboBox modelSelector, ComboBox variantSelector)
@@ -8629,10 +8479,10 @@ public sealed class MainWindow : Window
             MinWidth = 520,
         };
         AutomationProperties.SetName(pathBox, $"Workspace path editor for {tab.Title}");
-        var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind, currentWorkspace.AcquisitionKind);
+        var targetSelector = CreateWorkspaceTargetSelector(currentWorkspace.TargetKind);
         var managedWslPicker = CreateManagedWslWorkspacePicker(
             currentWorkspace.Authority,
-            currentWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro ? currentWorkspace.ServerPath : string.Empty,
+            currentWorkspace.Authority is null ? string.Empty : currentWorkspace.ExecutionPath,
             $"Managed WSL picker for {tab.Title}");
 
         var browseStatus = new TextBlock
@@ -8658,8 +8508,7 @@ public sealed class MainWindow : Window
         browseButton.Click += async (_, _) =>
         {
             browseStatus.Text = string.Empty;
-            var initialFolderPath = ResolveDirectoryPickerStartPath(pathBox.Text);
-            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, tab, $"Choose workspace for {tab.Title}", initialFolderPath, browseStatus).ConfigureAwait(true);
+            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, tab, $"Choose workspace for {tab.Title}", pathBox.Text, browseStatus).ConfigureAwait(true);
             if (!string.IsNullOrWhiteSpace(selectedPath))
             {
                 pathBox.Text = selectedPath;
@@ -8722,7 +8571,7 @@ public sealed class MainWindow : Window
         {
             if (WorkspaceFolderPickerForTesting is { } picker)
             {
-                return await picker(owner, workspaceTab, initialFolderPath).ConfigureAwait(true);
+                return await picker(owner, workspaceTab, OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartPath(initialFolderPath)).ConfigureAwait(true);
             }
 
             var options = new FolderPickerOpenOptions
@@ -8730,7 +8579,7 @@ public sealed class MainWindow : Window
                 Title = title,
                 AllowMultiple = false,
             };
-            options.SuggestedStartLocation = await ResolveSuggestedStartLocationAsync(owner, initialFolderPath).ConfigureAwait(true);
+            options.SuggestedStartLocation = await OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(owner.StorageProvider, initialFolderPath).ConfigureAwait(true);
 
             var folders = await owner.StorageProvider.OpenFolderPickerAsync(options).ConfigureAwait(true);
             return folders.FirstOrDefault()?.TryGetLocalPath();
@@ -8739,67 +8588,6 @@ public sealed class MainWindow : Window
         {
             statusText.Text = $"Browse failed: {ex.Message}";
             return null;
-        }
-    }
-
-    private static string? ResolveDirectoryPickerStartPath(string? preferredPath)
-    {
-        return TryResolveExistingDirectoryPath(preferredPath)
-            ?? TryResolveExistingDirectoryPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-    }
-
-    private static string? TryResolveExistingDirectoryPath(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return null;
-        }
-
-        try
-        {
-            return Directory.Exists(path) ? Path.GetFullPath(path) : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static async Task<IStorageFolder?> ResolveSuggestedStartLocationAsync(Window owner, string? initialFolderPath)
-    {
-        return await ResolveSuggestedStartLocationAsync(initialFolderPath, path => owner.StorageProvider.TryGetFolderFromPathAsync(path)).ConfigureAwait(true);
-    }
-
-    internal static async Task<IStorageFolder?> ResolveSuggestedStartLocationAsync(string? initialFolderPath, Func<string, Task<IStorageFolder?>> resolveFolderAsync)
-    {
-        foreach (var path in EnumerateDirectoryPickerStartPaths(initialFolderPath))
-        {
-            try
-            {
-                var folder = await resolveFolderAsync(path).ConfigureAwait(true);
-                if (folder is not null)
-                {
-                    return folder;
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        return null;
-    }
-
-    private static IEnumerable<string> EnumerateDirectoryPickerStartPaths(string? initialFolderPath)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var candidate in new[] { initialFolderPath, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) })
-        {
-            var path = TryResolveExistingDirectoryPath(candidate);
-            if (path is not null && seen.Add(path))
-            {
-                yield return path;
-            }
         }
     }
 
@@ -9097,11 +8885,7 @@ public sealed class MainWindow : Window
                 new OpenCodePermissionDebugInfoParentSourceSnapshot(false, "safe-task-binding-rejected"),
                 taskBinding,
                 new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "safe-task-binding-rejected"),
-                ClassifyPermissionDebugInfo(
-                    new OpenCodePermissionDebugInfoParentSourceSnapshot(false, "safe-task-binding-rejected"),
-                    taskBinding,
-                    new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "safe-task-binding-rejected"),
-                    args.Request),
+                "safe-binding-missing",
                 limitations));
             return;
         }
@@ -9113,7 +8897,14 @@ public sealed class MainWindow : Window
             limitations.Add(eventRefreshStatus.UnavailableReason ?? "runtime-diagnostics-unavailable");
         }
 
-        var classification = ClassifyPermissionDebugInfo(parentSource, taskBinding, eventRefreshStatus, args.Request);
+        // Native routing is a current read model, not an event/repair/refresh pipeline.
+        // Report the request's actual selection and visibility; absence is not a diagnosis.
+        var selected = parentSource.RoutedPendingApprovalIds?.Contains(args.Request.RequestId, StringComparer.Ordinal) == true;
+        var classification = !args.Request.Current || args.Request.Stale ? "request-stale"
+            : selected && parentSource.VisiblePendingKind == "routed-approval" ? "routed-selected-visible"
+            : selected ? "routed-selected-but-ui-suppressed"
+            : eventRefreshStatus.Available && eventRefreshStatus.RoutedSelectedContainedTarget == false ? "native-request-not-selected"
+            : "routing-selection-unconfirmed";
         args.SetHostSnapshot(new OpenCodePermissionDebugInfoHostSnapshot(
             paneLink,
             parentSource,
@@ -9231,75 +9022,6 @@ public sealed class MainWindow : Window
             : new OpenCodeSessionBoundTaskKey(reference.ParentSessionId, reference.SourceMessageId, reference.SourceToolCallId).StableId;
     }
 
-    private static string ClassifyPermissionDebugInfo(
-        OpenCodePermissionDebugInfoParentSourceSnapshot parentSource,
-        OpenCodePermissionDebugInfoTaskBindingSnapshot taskBinding,
-        OpenCodePermissionDebugInfoEventRefreshStatusSnapshot eventRefreshStatus,
-        OpenCodePermissionDebugInfoRequestContext request)
-    {
-        if (!taskBinding.Available)
-        {
-            return "safe-binding-missing";
-        }
-
-        if (!request.Current || request.Stale)
-        {
-            return "request-stale";
-        }
-
-        if (!eventRefreshStatus.Available || !eventRefreshStatus.ChildOperatorEventObserved)
-        {
-            return "child-operator-event-not-observed";
-        }
-
-        if (!eventRefreshStatus.PermissionRouteObserved
-            || eventRefreshStatus.PermissionRouteContainedTarget is null)
-        {
-            return "permission-route-missing-target";
-        }
-
-        if (eventRefreshStatus.PermissionRouteContainedTarget == false)
-        {
-            if (eventRefreshStatus.PermissionRouteTargetPresenceCount.GetValueOrDefault() > 0)
-            {
-                return "request-stale";
-            }
-
-            return "permission-route-missing-target";
-        }
-
-        var routedApprovalIds = parentSource.RoutedPendingApprovalIds ?? Array.Empty<string>();
-        if (eventRefreshStatus.RoutedSelectedContainedTarget == true
-            && !routedApprovalIds.Contains(request.RequestId, StringComparer.Ordinal))
-        {
-            return "routed-selected-but-ui-suppressed";
-        }
-
-        if (eventRefreshStatus.PermissionRouteContainedTarget == true
-            && !routedApprovalIds.Contains(request.RequestId, StringComparer.Ordinal))
-        {
-            if (string.Equals(eventRefreshStatus.LatestPermissionRouteApplyStatus, "discarded:operator-state-revision", StringComparison.Ordinal))
-            {
-                return "apply-discarded";
-            }
-
-            var safeTaskReason = eventRefreshStatus.TargetSafeTask?.RejectionReasonCounts?
-                .Select(static reason => reason.Id)
-                .FirstOrDefault(static reason => !string.IsNullOrWhiteSpace(reason));
-            return string.IsNullOrWhiteSpace(safeTaskReason)
-                ? "safe-route-rejected"
-                : $"safe-route-rejected:{safeTaskReason}";
-        }
-
-        if (routedApprovalIds.Contains(request.RequestId, StringComparer.Ordinal)
-            && string.Equals(parentSource.VisiblePendingKind, "routed-approval", StringComparison.Ordinal))
-        {
-            return "routed-selected-visible";
-        }
-
-        return "routed-selected-but-ui-suppressed";
-    }
-
     private void ConfigurePanePersistence(ZellijSamplePane pane)
     {
         pane.Control.StorageRoot = _paneStorageRoot;
@@ -9322,19 +9044,9 @@ public sealed class MainWindow : Window
             : Path.Combine(shellStateRoot, "runtime-storage");
     }
 
-    private string? ResolveCurrentRidPrivateSidecarStateRoot(ZellijSampleWorkspaceReference workspace)
-    {
-        return workspace.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid
-               && workspace.TargetKind == ZellijSampleWorkspaceTargetKind.LocalCurrentRid
-               && workspace.ServerEndpoint is null
-               && !string.IsNullOrWhiteSpace(_settings.EnvironmentRoot)
-            ? Path.Combine(_settings.EnvironmentRoot, "sidecar-state")
-            : null;
-    }
-
     private bool TrackPaneSessionIdentity(ZellijSamplePane pane)
     {
-        if (!TryFindPaneOwner(pane, out _))
+        if (!TryFindPaneOwner(pane, out var ownerTab))
         {
             return false;
         }
@@ -9354,7 +9066,7 @@ public sealed class MainWindow : Window
             pane.ObservedActiveSessionInCurrentRun = true;
             pane.RestoredSessionId = activeSessionId;
             pane.SessionRunTarget = ToRunTargetState(pane.Control.CurrentRunTarget) ?? pane.SessionRunTarget;
-            pane.RestoredSessionBinding = (pane.AppliedWorkspace ?? NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(FindPaneOwner(pane), pane))).ToSessionBinding();
+            pane.RestoredSessionBinding = (pane.AppliedWorkspace ?? NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(ownerTab, pane))).ToSessionBinding();
             RetireReplacedSourceConversation(pane, previousRestoredSessionId);
             return !string.Equals(previousRestoredSessionId, pane.RestoredSessionId, StringComparison.Ordinal)
                 || !Equals(previousRunTarget, pane.SessionRunTarget)
@@ -9434,12 +9146,7 @@ public sealed class MainWindow : Window
 
     private static bool HasRuntimeStartupFailed(ZellijSamplePane pane)
     {
-        return pane.StartupFailed && pane.StartupFailureKind == ZellijSampleStartupFailureKind.RuntimeStartupFailed;
-    }
-
-    private static bool HasExternalRuntimeStartupFailed(ZellijSamplePane pane)
-    {
-        return pane.StartupFailed && pane.StartupFailureKind == ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed;
+        return pane.StartupFailureKind == ZellijSampleStartupFailureKind.RuntimeStartupFailed;
     }
 
     private void MarkPaneCatalogBootstrapBlocked(ZellijSamplePane pane, ZellijSampleModelCatalog catalog, string? message)
@@ -9453,12 +9160,6 @@ public sealed class MainWindow : Window
             return;
         }
 
-        if (catalog.Status == ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed)
-        {
-            MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed, message, catalogResolution);
-            return;
-        }
-
         MarkPaneStartupFailed(pane, ZellijSampleStartupFailureKind.ConfigurationBlocked, message, catalogResolution);
     }
 
@@ -9469,7 +9170,6 @@ public sealed class MainWindow : Window
         CatalogResolutionFailureContext? catalogResolution = null)
     {
         pane.IsStarted = false;
-        pane.StartupFailed = true;
         pane.StartupFailureKind = kind;
         pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, null, message, catalogResolution);
     }
@@ -9477,16 +9177,12 @@ public sealed class MainWindow : Window
     private void MarkPaneRuntimeStartupFailed(ZellijSamplePane pane, Exception exception)
     {
         pane.IsStarted = false;
-        pane.StartupFailed = true;
-        pane.StartupFailureKind = pane.Control.RuntimeConfiguration?.ServerEndpoint is null
-            ? ZellijSampleStartupFailureKind.RuntimeStartupFailed
-            : ZellijSampleStartupFailureKind.ExternalRuntimeStartupFailed;
+        pane.StartupFailureKind = ZellijSampleStartupFailureKind.RuntimeStartupFailed;
         pane.LastStartupErrorDetails = CreateStartupFailureDetails(pane, exception);
     }
 
     private static void ClearPaneStartupFailure(ZellijSamplePane pane)
     {
-        pane.StartupFailed = false;
         pane.StartupFailureKind = ZellijSampleStartupFailureKind.None;
         pane.LastStartupErrorDetails = null;
     }
@@ -9613,7 +9309,7 @@ public sealed class MainWindow : Window
                     paneState.Title,
                     string.IsNullOrWhiteSpace(paneState.WorkspaceOverride) ? null : paneState.WorkspaceOverride)
                 {
-                    PreferredModel = TryReadModelSelection(paneState.PreferredModel),
+                    PreferredModel = ZellijSampleModelCatalog.NormalizeSelection(paneState.PreferredModel),
                     SubagentPanelsFixedRecentCount = fixedRecentCount,
                     SubagentPanelsMode = subagentPanelsMode,
                     CustomTitleOverride = NormalizePaneTitleOverride(paneState.CustomTitleOverride),
@@ -9624,7 +9320,6 @@ public sealed class MainWindow : Window
                     WorkspaceOverrideReference = string.IsNullOrWhiteSpace(paneState.WorkspaceOverride)
                         ? null
                         : CreateWorkspaceReferenceFromState(paneState.WorkspaceOverride, paneState.WorkspaceOverrideTarget),
-                    RestoredSessionBinding = paneState.SessionBinding,
                 };
 
                 var restoredPromptDraft = NormalizePromptDraft(paneState.PromptDraft);
@@ -9642,15 +9337,17 @@ public sealed class MainWindow : Window
                     }
                 }
 
-                return pane;
-            }).Select(pane =>
-            {
-                var paneState = tabState.Panes.First(statePane => string.Equals(statePane.Id, pane.Id, StringComparison.Ordinal));
                 var effectiveWorkspace = pane.WorkspaceOverrideReference ?? tabWorkspace;
+                var persistedTarget = pane.WorkspaceOverrideReference is null ? tabState.WorkspaceTarget : paneState.WorkspaceOverrideTarget;
+                // A retired or invalid target can seed a fresh local pane, never an exact attach.
+                var targetCanRestore = persistedTarget is null
+                    || (persistedTarget.Kind == effectiveWorkspace.TargetKind
+                        && persistedTarget.AcquisitionKind == effectiveWorkspace.AcquisitionKind
+                        && (effectiveWorkspace.Authority is not null || persistedTarget.EndpointUrl is null));
                 var allowPathOnlySessionBinding = paneState.WorkspaceOverrideTarget?.Kind != ZellijSampleWorkspaceTargetKind.WslDistro
                     && tabState.WorkspaceTarget?.Kind != ZellijSampleWorkspaceTargetKind.WslDistro;
-                var keepSession = !string.IsNullOrWhiteSpace(paneState.ExistingSessionId)
-                    && IsSessionBindingCompatible(pane.RestoredSessionBinding, effectiveWorkspace, allowPathOnlySessionBinding);
+                var keepSession = targetCanRestore && !string.IsNullOrWhiteSpace(paneState.ExistingSessionId)
+                    && IsSessionBindingCompatible(paneState.SessionBinding, effectiveWorkspace, allowPathOnlySessionBinding);
                 pane.RestoredSessionId = keepSession ? paneState.ExistingSessionId : null;
                 pane.SessionRunTarget = keepSession ? paneState.SessionRunTarget : null;
                 pane.RestoredSessionBinding = keepSession
@@ -9686,7 +9383,7 @@ public sealed class MainWindow : Window
                 panes)
             {
                 SelectedLayoutName = tabState.SelectedLayoutName,
-                WorkspaceDefaultModel = TryReadModelSelection(tabState.WorkspaceDefaultModel),
+                WorkspaceDefaultModel = ZellijSampleModelCatalog.NormalizeSelection(tabState.WorkspaceDefaultModel),
                 WorkspaceIconId = ZellijWorkspaceIconCatalog.NormalizeIconId(tabState.WorkspaceIconId),
             };
             tab.RestoreNextPaneOrdinal(tabState.NextPaneOrdinal);
@@ -9837,57 +9534,6 @@ public sealed class MainWindow : Window
     private static ZellijSampleSessionBindingState CreateSessionBindingForWorkspace(ZellijSampleWorkspaceReference workspace)
     {
         return NormalizeWorkspaceReference(workspace).ToSessionBinding();
-    }
-
-    private static OpenCodeModelSelection? TryReadModelSelection(object? value)
-    {
-        if (value is OpenCodeModelSelection selection
-            && !string.IsNullOrWhiteSpace(selection.ProviderId)
-            && !string.IsNullOrWhiteSpace(selection.ModelId))
-        {
-            return new OpenCodeModelSelection(selection.ProviderId, selection.ModelId, NormalizeOptionalModelVariant(selection.Variant));
-        }
-
-        if (value is not JsonElement element || element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-        {
-            return null;
-        }
-
-        if (element.ValueKind != JsonValueKind.Object
-            || !TryGetJsonString(element, "providerId", out var providerId)
-            || !TryGetJsonString(element, "modelId", out var modelId))
-        {
-            return null;
-        }
-
-        var variant = TryGetJsonString(element, "variant", out var rawVariant)
-            ? NormalizeOptionalModelVariant(rawVariant)
-            : null;
-        return new OpenCodeModelSelection(providerId, modelId, variant);
-    }
-
-    private static string? NormalizeOptionalModelVariant(string? variant)
-    {
-        return string.IsNullOrWhiteSpace(variant) ? null : variant;
-    }
-
-    private static bool TryGetJsonString(JsonElement element, string propertyName, out string value)
-    {
-        value = string.Empty;
-        if (!element.TryGetProperty(propertyName, out var property)
-            || property.ValueKind != JsonValueKind.String)
-        {
-            return false;
-        }
-
-        var text = property.GetString();
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return false;
-        }
-
-        value = text;
-        return true;
     }
 
     private async Task<bool> TrySaveConfiguredShellStateAsync()
@@ -10527,11 +10173,6 @@ public sealed class MainWindow : Window
         return owner is not null;
     }
 
-    private static string GetEffectiveWorkspacePath(ZellijSampleTab tab, ZellijSamplePane pane)
-    {
-        return GetEffectiveWorkspaceReference(tab, pane).DisplayPath;
-    }
-
     private static ZellijSampleWorkspaceReference GetEffectiveWorkspaceReference(ZellijSampleTab tab, ZellijSamplePane pane)
     {
         return pane.WorkspaceOverrideReference
@@ -10544,7 +10185,7 @@ public sealed class MainWindow : Window
         var desiredWorkspace = NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(tab, pane));
         if (HasPendingWorkspaceChange(tab, pane))
         {
-            var runningWorkspace = pane.AppliedWorkspace?.DisplayLabel ?? pane.AppliedWorkspacePath ?? string.Empty;
+            var runningWorkspace = pane.AppliedWorkspace?.DisplayLabel ?? string.Empty;
             return $"Running workspace: {runningWorkspace}; next empty workspace: {desiredWorkspace.DisplayLabel}";
         }
 
@@ -10581,40 +10222,14 @@ public sealed class MainWindow : Window
             return true;
         }
 
-        var authority = workspace.Authority?.Trim() ?? string.Empty;
-        if (authority.Length == 0)
+        if (TryCreateManagedWslWorkspaceReference(workspace.DisplayPath, workspace.Authority, workspace.ExecutionPath, out var managedWorkspace, out errorMessage))
         {
-            normalized = workspace;
-            errorMessage = "Managed Ubuntu WSL workspaces require an explicit Ubuntu WSL distro.";
-            return false;
+            normalized = managedWorkspace;
+            return true;
         }
 
-        if (!TryNormalizeWslServerPath(workspace.ServerPath, out var serverPath))
-        {
-            normalized = workspace;
-            errorMessage = "Managed Ubuntu WSL workspaces require an absolute Linux workspace path such as /home/user/repo.";
-            return false;
-        }
-
-        if (workspace.AcquisitionKind != OpenCodeRuntimeAcquisitionKind.ManagedWsl)
-        {
-            normalized = workspace;
-            errorMessage = "Manual WSL external server targets are no longer supported in this sample host.";
-            return false;
-        }
-
-        normalized = workspace with
-        {
-            Authority = authority,
-            DisplayPath = string.IsNullOrWhiteSpace(workspace.DisplayPath) ? serverPath : workspace.DisplayPath.Trim(),
-            ServerPath = serverPath,
-            ServerEndpoint = null,
-            AcquisitionKind = OpenCodeRuntimeAcquisitionKind.ManagedWsl,
-        };
-        errorMessage = IsMountedWindowsPath(normalized.ServerPath)
-            ? "Managed Ubuntu WSL workspace uses /mnt/<drive>; this is deliberate mounted-Windows-filesystem execution, not a Windows workspace conversion."
-            : null;
-        return true;
+        normalized = workspace;
+        return false;
     }
 
     private static bool IsMountedWindowsPath(string serverPath)
@@ -10627,34 +10242,25 @@ public sealed class MainWindow : Window
 
     private static ZellijSampleWorkspaceReference CreateWorkspaceReferenceFromState(string displayPath, ZellijSampleWorkspaceTargetState? state)
     {
-        if (state?.Kind != ZellijSampleWorkspaceTargetKind.WslDistro)
-        {
-            return ZellijSampleWorkspaceReference.Local(displayPath);
-        }
-
-        if (state.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
-        {
-            return TryCreateManagedWslWorkspaceReference(
+        return state is { Kind: ZellijSampleWorkspaceTargetKind.WslDistro, AcquisitionKind: OpenCodeRuntimeAcquisitionKind.ManagedWsl }
+            && TryCreateManagedWslWorkspaceReference(
                 displayPath,
                 state.Authority,
                 state.ServerPath,
                 out var managedReference,
                 out _)
-                ? managedReference
-                : ZellijSampleWorkspaceReference.Local(displayPath);
-        }
-
-        return ZellijSampleWorkspaceReference.Local(displayPath);
+            ? managedReference
+            : ZellijSampleWorkspaceReference.Local(displayPath);
     }
 
     private static bool TryCreateManagedWslWorkspaceReference(
         string? displayPath,
         string? authority,
         string? serverPath,
-        out ZellijSampleWorkspaceReference reference,
+        [NotNullWhen(true)] out ZellijSampleWorkspaceReference? reference,
         out string? errorMessage)
     {
-        reference = ZellijSampleWorkspaceReference.Local(displayPath ?? string.Empty);
+        reference = null;
         var normalizedAuthority = authority?.Trim() ?? string.Empty;
         if (normalizedAuthority.Length == 0)
         {
@@ -10662,14 +10268,20 @@ public sealed class MainWindow : Window
             return false;
         }
 
-        reference = new ZellijSampleWorkspaceReference(
-            ZellijSampleWorkspaceTargetKind.WslDistro,
+        if (!TryNormalizeWslServerPath(serverPath, out var normalizedPath))
+        {
+            errorMessage = "Managed Ubuntu WSL workspaces require an absolute Linux workspace path such as /home/user/repo.";
+            return false;
+        }
+
+        reference = ZellijSampleWorkspaceReference.ManagedWsl(
             normalizedAuthority,
-            string.IsNullOrWhiteSpace(displayPath) ? serverPath?.Trim() ?? string.Empty : displayPath.Trim(),
-            serverPath?.Trim() ?? string.Empty,
-            null,
-            OpenCodeRuntimeAcquisitionKind.ManagedWsl);
-        return TryNormalizeWorkspaceReference(reference, out reference, out errorMessage);
+            string.IsNullOrWhiteSpace(displayPath) ? normalizedPath : displayPath.Trim(),
+            normalizedPath);
+        errorMessage = IsMountedWindowsPath(normalizedPath)
+            ? "Managed Ubuntu WSL workspace uses /mnt/<drive>; this is deliberate mounted-Windows-filesystem execution, not a Windows workspace conversion."
+            : null;
+        return true;
     }
 
     private static bool IsSessionBindingCompatible(ZellijSampleSessionBindingState? binding, ZellijSampleWorkspaceReference workspace, bool allowPathOnlySessionBinding)
@@ -10682,6 +10294,7 @@ public sealed class MainWindow : Window
 
         var normalizedWorkspace = NormalizeWorkspaceReference(workspace);
         if (binding.TargetKind != normalizedWorkspace.TargetKind
+            || binding.AcquisitionKind != normalizedWorkspace.AcquisitionKind
             || !string.Equals(binding.Authority?.Trim(), normalizedWorkspace.Authority?.Trim(), StringComparison.Ordinal))
         {
             return false;
@@ -10689,19 +10302,14 @@ public sealed class MainWindow : Window
 
         if (normalizedWorkspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro)
         {
-            if (binding.AcquisitionKind != normalizedWorkspace.AcquisitionKind)
-            {
-                return false;
-            }
-
             return TryNormalizeWslServerPath(binding.ServerPath, out var bindingServerPath)
-                && TryNormalizeWslServerPath(normalizedWorkspace.ServerPath, out var workspaceServerPath)
+                && TryNormalizeWslServerPath(normalizedWorkspace.ExecutionPath, out var workspaceServerPath)
                 && string.Equals(bindingServerPath, workspaceServerPath, StringComparison.Ordinal);
         }
 
-        return string.Equals(
+        return binding.EndpointUrl is null && string.Equals(
             binding.ServerPath.Trim().TrimEnd('/', '\\'),
-            normalizedWorkspace.ServerPath.Trim().TrimEnd('/', '\\'),
+            normalizedWorkspace.ExecutionPath.Trim().TrimEnd('/', '\\'),
             WorkspacePathStringComparison);
     }
 
@@ -10731,35 +10339,8 @@ public sealed class MainWindow : Window
 
         var normalizedLeft = NormalizeWorkspaceReference(left);
         var normalizedRight = NormalizeWorkspaceReference(right);
-        return normalizedLeft.TargetKind == normalizedRight.TargetKind
-            && normalizedLeft.AcquisitionKind == normalizedRight.AcquisitionKind
-            && string.Equals(normalizedLeft.Authority, normalizedRight.Authority, StringComparison.Ordinal)
-            && string.Equals(normalizedLeft.ServerPath, normalizedRight.ServerPath, normalizedLeft.TargetKind == ZellijSampleWorkspaceTargetKind.LocalCurrentRid ? WorkspacePathStringComparison : StringComparison.Ordinal)
-            && Uri.Equals(normalizedLeft.ServerEndpoint, normalizedRight.ServerEndpoint);
-    }
-
-    private static string NormalizeDisplayWorkspace(string workspacePath)
-    {
-        if (string.IsNullOrWhiteSpace(workspacePath))
-        {
-            try
-            {
-                workspacePath = ZellijSampleHostSettings.ResolveDefaultWorkspacePath(Directory.GetCurrentDirectory());
-            }
-            catch (InvalidOperationException)
-            {
-                return string.Empty;
-            }
-        }
-
-        try
-        {
-            return Path.GetFullPath(workspacePath);
-        }
-        catch
-        {
-            return workspacePath;
-        }
+        return string.Equals(normalizedLeft.Authority, normalizedRight.Authority, StringComparison.Ordinal)
+            && string.Equals(normalizedLeft.ExecutionPath, normalizedRight.ExecutionPath, normalizedLeft.Authority is null ? WorkspacePathStringComparison : StringComparison.Ordinal);
     }
 
     private static string CreateStackSelectionFingerprint(ZellijSampleTab tab)

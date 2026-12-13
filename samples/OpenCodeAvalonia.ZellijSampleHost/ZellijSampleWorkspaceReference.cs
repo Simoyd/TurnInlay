@@ -2,41 +2,45 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
 
-public sealed record ZellijSampleWorkspaceReference(
-    ZellijSampleWorkspaceTargetKind TargetKind,
-    string? Authority,
-    string DisplayPath,
-    string ServerPath,
-    Uri? ServerEndpoint,
-    OpenCodeRuntimeAcquisitionKind AcquisitionKind = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
+public sealed record ZellijSampleWorkspaceReference
 {
+    private ZellijSampleWorkspaceReference(string displayPath, string executionPath, string? authority)
+    {
+        DisplayPath = displayPath;
+        ExecutionPath = executionPath;
+        Authority = authority;
+    }
+
+    public string DisplayPath { get; }
+    public string ExecutionPath { get; }
+    public string? Authority { get; }
+    public ZellijSampleWorkspaceTargetKind TargetKind => Authority is null
+        ? ZellijSampleWorkspaceTargetKind.LocalCurrentRid
+        : ZellijSampleWorkspaceTargetKind.WslDistro;
+    public OpenCodeRuntimeAcquisitionKind AcquisitionKind => Authority is null
+        ? OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid
+        : OpenCodeRuntimeAcquisitionKind.ManagedWsl;
+
     public static ZellijSampleWorkspaceReference Local(string displayPath)
     {
         var normalized = NormalizeDisplayPath(displayPath);
-        return new ZellijSampleWorkspaceReference(
-            ZellijSampleWorkspaceTargetKind.LocalCurrentRid,
-            null,
-            normalized,
-            normalized,
-            null);
+        return new ZellijSampleWorkspaceReference(normalized, normalized, null);
     }
 
-    public string TargetLabel => TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro
-        ? AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
-            ? string.IsNullOrWhiteSpace(Authority) ? "Managed Ubuntu WSL" : $"Managed Ubuntu WSL: {Authority}"
-            : string.IsNullOrWhiteSpace(Authority) ? "WSL" : $"WSL: {Authority}"
-        : "Windows/local";
+    internal static ZellijSampleWorkspaceReference ManagedWsl(string authority, string displayPath, string linuxPath) =>
+        new(displayPath, linuxPath, authority.Trim());
 
-    public string DisplayLabel => $"{TargetLabel} · {ServerPath}";
+    public string TargetLabel => Authority is null ? "Windows/local" : $"Managed Ubuntu WSL: {Authority}";
+
+    public string DisplayLabel => $"{TargetLabel} · {ExecutionPath}";
 
     public ZellijSampleWorkspaceTargetState ToState()
     {
         return new ZellijSampleWorkspaceTargetState(
             TargetKind,
             string.IsNullOrWhiteSpace(Authority) ? null : Authority.Trim(),
-            ServerEndpoint?.ToString(),
-            string.IsNullOrWhiteSpace(ServerPath) ? null : ServerPath.Trim(),
-            AcquisitionKind);
+            ServerPath: string.IsNullOrWhiteSpace(ExecutionPath) ? null : ExecutionPath.Trim(),
+            AcquisitionKind: AcquisitionKind);
     }
 
     public ZellijSampleSessionBindingState ToSessionBinding()
@@ -44,9 +48,8 @@ public sealed record ZellijSampleWorkspaceReference(
         return new ZellijSampleSessionBindingState(
             TargetKind,
             string.IsNullOrWhiteSpace(Authority) ? null : Authority.Trim(),
-            ServerPath.Trim(),
-            ServerEndpoint?.ToString(),
-            AcquisitionKind);
+            ExecutionPath.Trim(),
+            AcquisitionKind: AcquisitionKind);
     }
 
     private static string NormalizeDisplayPath(string displayPath)
