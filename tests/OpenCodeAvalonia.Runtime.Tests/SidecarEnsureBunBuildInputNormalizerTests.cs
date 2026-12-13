@@ -193,7 +193,7 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
     }
 
     [Fact]
-    public void CurrentSelectedSourceIsDeterministicNoOpAndPreservesRootMcpPatchMetadata()
+    public void CurrentSelectedSourceIsDeterministicNoOpAndPreservesRootPatchMetadata()
     {
         var repoRoot = ResolveRepoRoot();
         var upstreamRoot = Path.Combine(repoRoot, "upstream", "opencode");
@@ -201,7 +201,7 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
         var rootManifest = File.ReadAllBytes(Path.Combine(upstreamRoot, "package.json"));
         var targetManifest = File.ReadAllBytes(Path.Combine(upstreamRoot, "packages", "cli", "package.json"));
         var rootText = Utf8(rootManifest);
-        Assert.Contains("\"@modelcontextprotocol/client@2.3.1\"", rootText, StringComparison.Ordinal);
+        Assert.NotEmpty(System.Text.Json.Nodes.JsonNode.Parse(rootText)!["patchedDependencies"]!.AsObject());
 
         var analysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes, "packages/cli");
         var plan = BunBuildInputNormalizer.CreatePlan(analysis, new Dictionary<string, byte[]>(StringComparer.Ordinal)

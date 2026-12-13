@@ -395,7 +395,8 @@ public sealed partial class OpenCodeRuntimeSession
         InteractiveFields(form).Select(field => new OpenCodeQuestionPrompt(String(field, "title") ?? String(form, "title") ?? "Question",
             String(field, "description") ?? String(field, "title") ?? String(field, "key")!,
             String(field, "type") == "boolean" ? [new("true", "Yes"), new("false", "No")]
-                : Objects(field["options"]).Select(option => new OpenCodeQuestionOption(String(option, "label") ?? String(option, "value")!, String(option, "description") ?? "")).ToArray(),
+                : Objects(field["options"]).Select(option => new OpenCodeQuestionOption(String(option, "label") ?? String(option, "value")!, String(option, "description") ?? "")
+                    { Value = String(option, "value")! }).ToArray(),
             String(field, "type") == "multiselect", Bool(field, "custom") || field["options"] is null && String(field, "type") != "external")).ToArray(),
         String(form["metadata"]?["tool"], "id"), String(form["metadata"]?["tool"], "messageID"));
 
@@ -433,14 +434,13 @@ public sealed partial class OpenCodeRuntimeSession
                 else if (Bool(field, "required")) throw new ArgumentException($"An answer is required for '{key}'.");
                 continue;
             }
-            string Value(string label) => Objects(field["options"]).Where(option => String(option, "label") == label).Select(option => String(option, "value")!).FirstOrDefault() ?? label;
             answer[key] = String(field, "type") switch
             {
-                "multiselect" => new JsonArray(values.Select(value => (JsonNode?)JsonValue.Create(Value(value))).ToArray()),
+                "multiselect" => new JsonArray(values.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()),
                 "boolean" => JsonValue.Create(bool.Parse(values[0])),
                 "integer" => JsonValue.Create(long.Parse(values[0], CultureInfo.InvariantCulture)),
                 "number" => JsonValue.Create(double.Parse(values[0], CultureInfo.InvariantCulture)),
-                _ => JsonValue.Create(Value(values[0])),
+                _ => JsonValue.Create(values[0]),
             };
         }
         return answer;

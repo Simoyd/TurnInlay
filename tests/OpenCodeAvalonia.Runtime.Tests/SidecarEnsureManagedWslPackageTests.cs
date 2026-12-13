@@ -2167,6 +2167,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.Contains("Get-ChildItem Env:", script, StringComparison.Ordinal);
             Assert.Contains("$unsupportedNames", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_AUTH_CONTENT", script, StringComparison.Ordinal);
+            Assert.Contains("OPENCODE_FLAGS", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_DISABLE_AUTOUPDATE", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_CONFIG_DIR", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_DB", script, StringComparison.Ordinal);
@@ -2232,6 +2233,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.DoesNotContain("resolve-managed-wsl", helper, StringComparison.Ordinal);
         Assert.Contains("openCodeArgCount", helper, StringComparison.Ordinal);
         Assert.Contains("clear_unsupported_opencode_environment", helper, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_FLAGS", helper, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_AUTH_CONTENT", helper, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_SERVER_USERNAME", helper, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_PASSWORD", helper, StringComparison.Ordinal);
@@ -2697,7 +2699,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             WriteText(Path.Combine(repo.Root, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj"), "<Project />");
             WriteText(Path.Combine(repo.UpstreamRoot, "package.json"), "{\"name\":\"root\",\"packageManager\":\"bun@1.2.3\"}");
             WriteText(Path.Combine(repo.UpstreamRoot, "bun.lock"), CreateBunLock());
-            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "package.json"), "{\"name\":\"opencode\",\"version\":\"2.2.5\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "package.json"), "{\"name\":\"opencode\",\"version\":\"2.5.1\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
             WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "script", "build.ts"), "Bun.spawnSync([\"bun\",\"--version\"]);");
             return repo;
         }

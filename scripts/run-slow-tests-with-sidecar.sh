@@ -308,6 +308,7 @@ printf 'Using Bun executable: %s\n' "$bun_executable"
 printf 'Provisioning current portable artifact-RID DebugHost sidecar artifact for %s...\n' "$runtime_identifier"
 run_test_watchdog "slow-sidecar-provision" "300s" \
   dotnet build "$debughost_project" \
+    -m:1 \
     --configuration "$configuration" \
     -p:OpenCodeAvaloniaEnsureDevSidecar=true \
     -p:OpenCodeAvaloniaPackageManagedWslSidecar=false

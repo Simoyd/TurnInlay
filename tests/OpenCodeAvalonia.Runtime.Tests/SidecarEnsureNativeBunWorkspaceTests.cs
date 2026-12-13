@@ -427,7 +427,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
             repo.AddRepoFile("tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj", "<Project />");
             repo.AddTrackedFile("package.json", "{\"name\":\"root\",\"packageManager\":\"bun@1.3.14\"}");
             repo.AddTrackedFile("bun.lock", CreateBunLock());
-            repo.AddTrackedFile("packages/cli/package.json", $"{{\"name\":\"opencode\",\"version\":\"2.2.5\",\"dependencies\":{{\"ghostty-web\":\"{SourceRequest}\"}}}}");
+            repo.AddTrackedFile("packages/cli/package.json", $"{{\"name\":\"opencode\",\"version\":\"2.5.1\",\"dependencies\":{{\"ghostty-web\":\"{SourceRequest}\"}}}}");
             repo.AddTrackedFile("packages/cli/script/build.ts", "build source", executable: true);
             File.WriteAllText(Path.Combine(repo.UpstreamRoot, UntrackedSentinelName), "must not export", Encoding.UTF8);
             return repo;

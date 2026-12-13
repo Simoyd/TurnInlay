@@ -787,7 +787,10 @@ public sealed record OpenCodeApprovalHistoryRecord(
     public DateTimeOffset? ResolvedAtUtc { get; init; }
 }
 
-public sealed record OpenCodeQuestionOption(string Label, string Description);
+public sealed record OpenCodeQuestionOption(string Label, string Description)
+{
+    public string Value { get; init; } = Label;
+}
 
 public sealed record OpenCodeQuestionPrompt(
     string Header,
@@ -1009,6 +1012,7 @@ public sealed record OpenCodeRetryMessagePart(
 {
     public DateTimeOffset? RecordedAt { get; init; }
     public string? NextAttemptMessageId { get; init; }
+    public TimeSpan? RetryWindow { get; init; }
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]

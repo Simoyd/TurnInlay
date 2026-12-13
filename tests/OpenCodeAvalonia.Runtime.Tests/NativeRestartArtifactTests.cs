@@ -30,7 +30,7 @@ public sealed partial class NativeArtifactTests
             }
             Interlocked.Increment(ref parentCalls);
             return body["messages"]!.AsArray().Last()!["content"]?.ToString() == "launch-restart-child"
-                ? (null, "subagent", new { agent = "restart-child", description = "Restart child", prompt = "wait", background = true })
+                ? (null, "subagent", new { agent = "restart-child", description = "Restart child", prompt = "wait" })
                 : ("parent received outcome", null, null);
         };
         await WriteRestartProfileAsync(fixture.Profile, provider, deadline.Token);
@@ -91,7 +91,7 @@ public sealed partial class NativeArtifactTests
     }
 
     [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
-    public async Task NativeRestartReleasesForegroundChildWithoutInventingCompletion()
+    public async Task NativeRestartKeepsAsyncLaunchDistinctFromUnfinishedChild()
     {
         using var isolation = new NativeArtifactEnvironment();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -103,12 +103,14 @@ public sealed partial class NativeArtifactTests
             if (!IsPolicyModelCall(body.ToJsonString())) return (null, null, null);
             if (body["model"]?.ToString() == "child-model")
             {
-                Interlocked.Increment(ref childCalls);
-                return (null, "question", new { questions = new[] { new { header = "Checkpoint", question = "Before restart?",
-                    options = new[] { new { label = "Yes", description = "Continue" } } } } });
+                var call = Interlocked.Increment(ref childCalls);
+                return call <= 2
+                    ? (null, "question", new { questions = new[] { new { header = "Checkpoint", question = "Child still working?",
+                        options = new[] { new { label = "Yes", description = "Continue" } } } } })
+                    : ("actual final child result", null, null);
             }
-            return body["messages"]!.AsArray().Last()!["content"]?.ToString() == "launch-foreground-child"
-                ? (null, "subagent", new { agent = "restart-child", description = "Foreground child", prompt = "wait", background = false })
+            return body["messages"]!.AsArray().Last()!["content"]?.ToString() == "launch-async-child"
+                ? (null, "subagent", new { agent = "restart-child", description = "Async child", prompt = "wait" })
                 : ("parent resumed", null, null);
         };
         await WriteRestartProfileAsync(fixture.Profile, provider, deadline.Token);
@@ -116,22 +118,33 @@ public sealed partial class NativeArtifactTests
         await using var first = RestartSession(fixture, leases);
         await first.InitializeAsync(deadline.Token);
         await UntilAsync(first, () => first.RoutedPendingQuestion is not null,
-            () => first.SubmitAsync("launch-foreground-child", deadline.Token), deadline.Token);
+            () => first.SubmitAsync("launch-async-child", deadline.Token), deadline.Token);
         var child = Assert.Single(first.ChildTaskLifecycles);
+        Assert.True(child.OriginBackground);
+        Assert.True(child.IsActive);
+        var old = first.RoutedPendingQuestion!;
         var id = first.SessionId;
         await first.DisposeAsync();
         await using var reopened = RestartSession(fixture, leases, id);
         await reopened.InitializeAsync(deadline.Token);
-        await UntilAsync(reopened, () => reopened.State == OpenCodeSessionState.Ready && Texts(reopened.Messages).Contains("parent resumed"),
+        await UntilAsync(reopened, () => reopened.State == OpenCodeSessionState.Ready && Texts(reopened.Messages).Contains("parent resumed")
+                && reopened.RoutedPendingQuestion is { } question && question.RequestId != old.RequestId,
             () => Task.CompletedTask, deadline.Token);
-        Assert.Equal(1, Volatile.Read(ref childCalls));
-        Assert.Null(reopened.RoutedPendingQuestion);
-        Assert.DoesNotContain(reopened.ChildTaskLifecycles, item => item.IsActive);
+        Assert.Equal(2, Volatile.Read(ref childCalls));
+        Assert.True(Assert.Single(reopened.ChildTaskLifecycles).IsActive);
+        Assert.DoesNotContain(reopened.Messages, message => message.Metadata.BackgroundResult is not null);
         Assert.DoesNotContain(reopened.ChildTaskActivitySummaries.Values, item => item.Kind == OpenCodeTaskActivitySummaryKind.FinalSummary);
         using var client = PolicyClient(leases);
         var receipt = (await client.GetFromJsonAsync<JsonObject>($"/api/experimental/session/{id}/subagent/{child.SourceMessageId}/{child.ToolCallId}", deadline.Token))!["data"]!;
-        Assert.NotEqual("running", receipt["status"]!.ToString());
-        Assert.NotEqual("completed", receipt["status"]!.ToString());
+        Assert.Equal("running", receipt["status"]!.ToString());
+        Assert.Null(receipt["output"]);
+        var fresh = reopened.RoutedPendingQuestion!;
+        await UntilAsync(reopened, () => reopened.Messages.Any(message => message.Metadata.BackgroundResult is not null),
+            () => reopened.RespondToRoutedQuestionAsync(fresh, new(fresh.RequestId, [["Yes"]]), deadline.Token), deadline.Token);
+        var result = Assert.Single(reopened.Messages.Where(message => message.Metadata.BackgroundResult is not null));
+        Assert.Equal(receipt["origin"]!["promptID"] + "_completion", result.Id);
+        Assert.Contains("actual final child result", string.Join("\n", Texts([result])));
+        Assert.Equal(3, Volatile.Read(ref childCalls));
     }
 
     [Theory, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
@@ -250,7 +263,7 @@ public sealed partial class NativeArtifactTests
                     options = new[] { new { label = "Yes", description = "Continue" } } } } });
             }
             return body["messages"]!.AsArray().Last()!["content"]?.ToString() == "launch-restart-child"
-                ? (null, "subagent", new { agent = "restart-child", description = "Restart fixture child", prompt = "wait for restart", background = true })
+                ? (null, "subagent", new { agent = "restart-child", description = "Restart fixture child", prompt = "wait for restart" })
                 : ("parent received native outcome", null, null);
         };
         try

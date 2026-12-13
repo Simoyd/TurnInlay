@@ -110,6 +110,7 @@ bash "$repo_root/scripts/run-slow-tests-with-sidecar.sh" --configuration "$confi
 read_args
 contains_arg "Speed=Slow"
 contains_arg "-m:1"
+[ "$(arg_index '-m:1')" -lt "$(arg_index test)" ]
 contains_arg "console;verbosity=detailed"
 [ "${captured_args[$(($(arg_index --logger) + 1))]}" = "console;verbosity=detailed" ]
 [ "$(arg_index --logger)" -lt "$(arg_index --)" ]

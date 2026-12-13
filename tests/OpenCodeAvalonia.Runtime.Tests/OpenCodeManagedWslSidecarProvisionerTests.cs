@@ -442,6 +442,26 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
     }
 
     [Fact]
+    public async Task IsolatedProbeScrubsInheritedFlagsBeforeExecutingSidecar()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var root = Path.Combine(Path.GetTempPath(), "oca-probe-flags-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var start = new ProcessStartInfo("/bin/sh") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            start.Environment["HOME"] = root;
+            start.Environment["OPENCODE_FLAGS"] = "all";
+            foreach (var argument in new[] { "-c", OpenCodeManagedWslProbeIsolation.CreateIsolatedExecScript(), "oca-probe-test", "test-scope",
+                "/bin/sh", "-c", "[ -z \"${OPENCODE_FLAGS+x}\" ] && [ -n \"$OPENCODE_AVALONIA_ENVIRONMENT_ROOT\" ]" })
+                start.ArgumentList.Add(argument);
+            var result = await BoundedTestProcess.RunAsync(start, TimeSpan.FromSeconds(10), "isolated probe flag scrub");
+            Assert.True(result.ExitCode == 0, result.StandardError);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     [Trait("Risk", "RuntimeSidecar")]
     public async Task GeneratedInstallScriptPreservesRawStampDigestThroughResolution()
     {

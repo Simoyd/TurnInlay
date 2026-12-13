@@ -7,20 +7,17 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed partial class NativeArtifactTests
 {
     [Theory, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
-    [InlineData(OpenCodeApprovalReply.Once, false, false, false)]
-    [InlineData(OpenCodeApprovalReply.Always, false, false, false)]
-    [InlineData(OpenCodeApprovalReply.Reject, false, false, false)]
-    [InlineData(OpenCodeApprovalReply.Once, true, false, false)]
-    [InlineData(OpenCodeApprovalReply.Always, true, false, false)]
-    [InlineData(OpenCodeApprovalReply.Reject, true, false, false)]
-    [InlineData(OpenCodeApprovalReply.Once, true, true, false)]
-    [InlineData(OpenCodeApprovalReply.Once, false, false, true)]
-    [InlineData(OpenCodeApprovalReply.Always, false, false, true)]
-    [InlineData(OpenCodeApprovalReply.Reject, false, false, true)]
-    [InlineData(OpenCodeApprovalReply.Reject, false, false, false, true, false)]
-    [InlineData(OpenCodeApprovalReply.Reject, false, false, false, true, true)]
-    [InlineData(OpenCodeApprovalReply.Reject, false, false, false, false, true)]
-    public async Task NativeArtifactChildPermissionsAndBackgroundOwnership(OpenCodeApprovalReply reply, bool background, bool resumeBackground, bool movedParent, bool correction = false, bool direct = false)
+    [InlineData(OpenCodeApprovalReply.Once, false, false)]
+    [InlineData(OpenCodeApprovalReply.Always, false, false)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, false)]
+    [InlineData(OpenCodeApprovalReply.Once, true, false)]
+    [InlineData(OpenCodeApprovalReply.Once, false, true)]
+    [InlineData(OpenCodeApprovalReply.Always, false, true)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, true)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, false, true, false)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, false, true, true)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, false, false, true)]
+    public async Task NativeArtifactChildPermissionsAndBackgroundOwnership(OpenCodeApprovalReply reply, bool resumeBackground, bool movedParent, bool correction = false, bool direct = false)
     {
         using var isolation = new NativeArtifactEnvironment();
         Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
@@ -40,7 +37,7 @@ public sealed partial class NativeArtifactTests
                 return (null, "shell", new { command = "printf native-child-permission" });
             if (last["content"]!.ToString() == "parent-permission-fixture")
                 return existingChild is null
-                    ? (null, "subagent", new { agent = "fixture-child", description = "Child permission fixture", prompt = "child-shell-fixture", background })
+                    ? (null, "subagent", new { agent = "fixture-child", description = "Child permission fixture", prompt = "child-shell-fixture" })
                     : (null, "subagent", new { agent = "fixture-child", description = "Child permission fixture", prompt = "child-shell-fixture", sessionID = existingChild });
             if (last["content"]!.ToString() == "parent-background-followup")
                 return (null, "subagent", new { agent = "fixture-child", description = "Background child followup", prompt = "child-background-followup", sessionID = backgroundChild });
@@ -77,14 +74,15 @@ public sealed partial class NativeArtifactTests
                 existingChild = (await created.Content.ReadFromJsonAsync<JsonObject>(deadline.Token))!["data"]!["id"]!.ToString();
                 await MoveNativeSessionAsync(session, client, Directory.CreateDirectory(Path.Combine(root, "parent-worktree")).FullName, deadline.Token);
             }
-            await UntilAsync(session, () => background
-                    ? session.ChildTaskLifecycles.Any(child => child.OriginBackground == true) && session.ChildTaskActivitySummaries.Values.Any(summary => summary.ToolCallCount == 1)
-                    : session.RoutedPendingApproval is not null,
+            await UntilAsync(session, () => session.RoutedPendingApproval is not null
+                    && session.ChildTaskLifecycles.Any(child => child.OriginBackground == true)
+                    && session.ChildTaskActivitySummaries.Values.Any(summary => summary.ToolCallCount == 1),
                 () => session.SubmitAsync("parent-permission-fixture", deadline.Token), deadline.Token);
             var child = Assert.Single(session.ChildTaskLifecycles);
-            if (!background)
-                Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary,
-                    session.TranscriptBaseline.CurrentRows.Single(row => row.Message.Id == child.SourceMessageId).Kind);
+            Assert.True(child.OriginBackground);
+            Assert.False(child.IsFinished); // The completed launch tool is not the child result.
+            Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary,
+                session.TranscriptBaseline.CurrentRows.Single(row => row.Message.Id == child.SourceMessageId).Kind);
             var route = $"/api/experimental/session/{session.SessionId}/subagent/{child.SourceMessageId}/{child.ToolCallId}";
             var receipt = (await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]!;
             await using var childSession = new OpenCodeRuntimeSession(new()
@@ -108,7 +106,6 @@ public sealed partial class NativeArtifactTests
             }, deadline.Token)) Assert.Equal(System.Net.HttpStatusCode.Conflict, rejected.StatusCode);
             var before = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{pending.SessionId}", deadline.Token))!["data"]!;
             Assert.DoesNotContain(before["permissions"]?.AsArray() ?? [], rule => rule?["effect"]?.ToString() == "allow" && rule?["action"]?.ToString() == "shell");
-            if (background)
             {
                 await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.RoutedPendingApproval is not null,
                     () => Task.CompletedTask, deadline.Token);
@@ -137,8 +134,12 @@ public sealed partial class NativeArtifactTests
                 await UntilAsync(childSession, () => childSession.ApprovalHistory.Any(record => record.RequestId == "per_parallel_fixture"), async () =>
                 {
                     using var parallel = await client.PostAsJsonAsync($"/api/session/{pending.SessionId}/permission", new
-                    { id = "per_parallel_fixture", action = "shell", resources = new[] { "parallel fixture command" } }, deadline.Token);
+                    { id = "per_parallel_fixture", action = "shell", resources = new[] { "parallel fixture command" },
+                        source = new { type = "tool", messageID = request["source"]!["messageID"]!.ToString(), id = "call_parallel_fixture" } }, deadline.Token);
                     parallel.EnsureSuccessStatusCode();
+                    using var unrelated = await client.PostAsJsonAsync($"/api/session/{pending.SessionId}/permission", new
+                    { id = "per_unrelated_fixture", action = "shell", resources = new[] { "unrelated standalone command" } }, deadline.Token);
+                    unrelated.EnsureSuccessStatusCode();
                 }, deadline.Token);
             }
             if (direct)
@@ -203,6 +204,10 @@ public sealed partial class NativeArtifactTests
                 var sibling = childSession.ApprovalHistory.Single(record => record.RequestId == "per_parallel_fixture");
                 Assert.Equal(OpenCodeApprovalRecordStatus.Rejected, sibling.Status);
                 Assert.Null(sibling.DecisionMessage);
+                await UntilAsync(childSession, () => childSession.ApprovalHistory.Any(record => record.RequestId == "per_unrelated_fixture"),
+                    () => Task.CompletedTask, deadline.Token);
+                Assert.Equal(OpenCodeApprovalRecordStatus.Pending,
+                    childSession.ApprovalHistory.Single(record => record.RequestId == "per_unrelated_fixture").Status);
             }
             if (reply != OpenCodeApprovalReply.Reject && !resumeBackground)
             {
@@ -265,6 +270,8 @@ public sealed partial class NativeArtifactTests
                 .ToString().Contains("child-form-fixture resumed", StringComparison.Ordinal) ? "resumed child invocation result" : "exact child invocation result", null, null);
             if (last["content"]!.ToString().Contains("child-form-fixture", StringComparison.Ordinal))
                 return (null, "question", new { questions = new[] { new { header = "Choice", question = "Child choice?", options = new[] { new { label = "Yes", description = "Continue" } } } } });
+            if (last["content"]!.ToString() is not ("parent-child-fixture" or "parent-resume-fixture" or "parent-dismiss-fixture"))
+                return ("parent received child outcome", null, null);
             return resumeId is null
                 ? (null, "subagent", new { agent = "fixture-child", description = "Native child fixture", prompt = "child-form-fixture" })
                 : (null, "subagent", new { agent = "fixture-child", description = "Resumed child fixture", prompt = "child-form-fixture resumed", sessionID = resumeId });
@@ -317,6 +324,7 @@ public sealed partial class NativeArtifactTests
             var receipt = (await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]!;
             Assert.Equal(session.SessionId, receipt["origin"]!["parentSessionID"]!.ToString());
             Assert.Equal(question.SessionId, receipt["origin"]!["childSessionID"]!.ToString());
+            var completionId = receipt["origin"]!["promptID"] + "_completion";
             var form = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{question.SessionId}/form", deadline.Token))!["data"]![0]!;
             using (var unauthenticated = new HttpClient { BaseAddress = leases.Leases[0].Endpoint })
             {
@@ -357,7 +365,11 @@ public sealed partial class NativeArtifactTests
             }
             Assert.Equal(OpenCodeTaskActivitySummaryKind.FinalSummary, Assert.Single(session.ChildTaskActivitySummaries).Value.Kind);
             Assert.NotNull(Assert.Single(session.ChildTaskActivitySummaries).Value.Duration);
-            Assert.Contains(session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()), tool => tool.Summary?.Contains("exact child invocation result", StringComparison.Ordinal) == true);
+            await UntilAsync(session, () => session.Messages.Any(message => message.Id == completionId),
+                () => Task.CompletedTask, deadline.Token);
+            Assert.Contains("exact child invocation result", string.Join("\n", Texts([Assert.Single(session.Messages.Where(message => message.Id == completionId))])));
+            Assert.DoesNotContain(session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()),
+                tool => tool.CallId == child.ToolCallId && tool.Summary?.Contains("exact child invocation result", StringComparison.Ordinal) == true);
             await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToRoutedQuestionAsync(question, new(question.RequestId, [["Yes"]]), deadline.Token));
             // Compact the actual child, then resume it. Neither the summary nor previous tool
             // count may be borrowed as the next invocation's result/activity.
@@ -391,13 +403,14 @@ public sealed partial class NativeArtifactTests
             var resumedReceipt = (await client.GetFromJsonAsync<JsonObject>(resumedRoute, deadline.Token))!["data"]!;
             Assert.NotEqual(receipt["origin"]!["promptID"]!.ToString(), resumedReceipt["origin"]!["promptID"]!.ToString());
             Assert.Null(resumedReceipt["output"]);
-            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.ChildTaskLifecycles.All(item => item.IsFinished),
+            var resumedCompletionId = resumedReceipt["origin"]!["promptID"] + "_completion";
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.ChildTaskLifecycles.All(item => item.IsFinished)
+                    && session.Messages.Any(message => message.Id == resumedCompletionId),
                 () => session.RespondToRoutedQuestionAsync(resumed, new(resumed.RequestId, [["Yes"]]), deadline.Token), deadline.Token);
             var resumedResult = (await client.GetFromJsonAsync<JsonObject>(resumedRoute, deadline.Token))!["data"]!;
             Assert.Equal("resumed child invocation result", resumedResult["output"]!.ToString());
             Assert.Equal(1, resumedResult["toolCount"]!.GetValue<int>());
-            Assert.Contains(session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()), tool =>
-                tool.CallId == resumedChild.ToolCallId && tool.Summary!.Contains("resumed child invocation result", StringComparison.Ordinal));
+            Assert.Contains("resumed child invocation result", string.Join("\n", Texts([Assert.Single(session.Messages.Where(message => message.Id == resumedCompletionId))])));
             await UntilAsync(session, () => session.RoutedPendingQuestion is { } pending && pending.RequestId != resumed.RequestId,
                 () => session.SubmitAsync("parent-dismiss-fixture", deadline.Token), deadline.Token);
             var dismissed = session.RoutedPendingQuestion!;
@@ -423,8 +436,7 @@ public sealed partial class NativeArtifactTests
             await session.SelectCompactionRegionAsync(Assert.Single(session.TranscriptBaseline.Regions), deadline.Token);
             Assert.Equal(3, session.ChildTaskLifecycles.Count);
             Assert.Null(session.RoutedPendingQuestion);
-            Assert.Contains(session.SelectedCompactionRegion.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()),
-                tool => tool.CallId == child.ToolCallId && tool.Summary!.Contains("exact child invocation result", StringComparison.Ordinal));
+            Assert.Contains("exact child invocation result", string.Join("\n", Texts([Assert.Single(session.SelectedCompactionRegion.Messages.Where(message => message.Id == completionId))])));
             session.DetachTranscriptPresentation(owner);
             await session.DrainPresentationAsync(deadline.Token);
             Assert.Empty(session.ChildTaskLifecycles);

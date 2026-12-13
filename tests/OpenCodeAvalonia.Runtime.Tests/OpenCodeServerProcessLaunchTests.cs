@@ -609,6 +609,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf '" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + "=%s\\n' \"${" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + "-__unset__}\"\n" +
                 "printf 'OPENCODE_CONFIG=%s\\n' \"${OPENCODE_CONFIG-__unset__}\"\n" +
                 "printf 'OPENCODE_CONFIG_CONTENT=%s\\n' \"${OPENCODE_CONFIG_CONTENT-__unset__}\"\n" +
+                "printf 'OPENCODE_FLAGS=%s\\n' \"${OPENCODE_FLAGS-__unset__}\"\n" +
                 "} > \"$OCA_FAKE_ENV_FILE\"\n" +
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
                 "printf '%s\\n' 'server listening on http://127.0.0.1:18080/'\n" +
@@ -634,6 +635,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             Assert.Equal("__unset__", sidecarEnv[OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable]);
             Assert.Equal("__unset__", sidecarEnv["OPENCODE_CONFIG"]);
             Assert.Equal("__unset__", sidecarEnv["OPENCODE_CONFIG_CONTENT"]);
+            Assert.Equal("__unset__", sidecarEnv["OPENCODE_FLAGS"]);
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "config")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "data")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "cache")));
@@ -1767,6 +1769,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             startInfo.Environment["OCA_FAKE_ENV_FILE"] = sidecarEnvPath;
             startInfo.Environment["OPENCODE_CONFIG"] = "/tmp/inherited-opencode.json";
             startInfo.Environment["OPENCODE_CONFIG_CONTENT"] = "{\"provider\":{}}";
+            startInfo.Environment["OPENCODE_FLAGS"] = "all";
         }
 
         if (additionalEnvironment is not null)

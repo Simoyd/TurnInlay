@@ -20,6 +20,9 @@ public sealed class NativeBackgroundResultTests
     [InlineData("shell", OpenCodeBackgroundActivityKind.Shell)]
     [InlineData("subagent", OpenCodeBackgroundActivityKind.Subagent)]
     [InlineData("experimental_image_generate", OpenCodeBackgroundActivityKind.Image)]
+    [InlineData("generate_image", OpenCodeBackgroundActivityKind.Image)]
+    [InlineData("generate_video", OpenCodeBackgroundActivityKind.Video)]
+    [InlineData("codemode", OpenCodeBackgroundActivityKind.CodeMode)]
     public void NativeNoticeIsPendingUntilDeliveryAndRetainsExactBodyOnReload(string source, OpenCodeBackgroundActivityKind kind)
     {
         var state = new OpenCodeNativeSessionState();

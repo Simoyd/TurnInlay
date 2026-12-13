@@ -1,6 +1,6 @@
 namespace OpenCodeAvalonia.Core;
 
-public enum OpenCodeBackgroundActivityKind { Shell, Subagent, Image }
+public enum OpenCodeBackgroundActivityKind { Shell, Subagent, Image, Video, CodeMode }
 public enum OpenCodeBackgroundActivityState { Running, WaitingForApproval, WaitingForQuestion, Settled }
 public enum OpenCodeBackgroundOutcome { Completed, Error, Cancelled, Compacted }
 

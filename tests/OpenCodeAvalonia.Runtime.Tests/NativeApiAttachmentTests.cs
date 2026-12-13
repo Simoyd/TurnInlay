@@ -276,10 +276,14 @@ public sealed class NativeApiAttachmentTests
         await using var connection = await fixture.ConnectAsync(deadline.Token);
         try
         {
-            // Native RPC awaits location plugin activation; inventory alone does not.
+            // Native handlers expose the currently loaded inventory; the one-shot caller
+            // waits for its exact local plugin before invoking its RPC once.
+            var plugins = (await NativeApiFixture.ReadWhenAsync(connection.Client,
+                "/api/plugin?location[directory]=" + Uri.EscapeDataString(fixture.Root),
+                result => result["data"]!.AsArray().Any(item => item?["source"]?["type"]?.ToString() == "local"
+                    && item["state"]?["status"]?.ToString() == "active"), deadline.Token))["data"]!.AsArray();
             var rpc = await connection.SendAsync(HttpMethod.Post, "/api/rpc/native-api-fixture/echo", new { input = new { value = "native RPC" } }, deadline.Token);
             Assert.Equal("native RPC", rpc!["output"]!["value"]!.GetValue<string>());
-            var plugins = (await connection.SendAsync(HttpMethod.Get, "/api/plugin", null, deadline.Token))!["data"]!.AsArray();
             var plugin = Assert.Single(plugins, item => item?["source"]?["type"]?.ToString() == "local");
             Assert.True(plugin!["state"]!["status"]!.ToString() == "active", "Synthetic plugin load failed: " + plugin["state"]!["error"]?.ToString());
             using var events = await connection.Client.GetAsync("/api/event", HttpCompletionOption.ResponseHeadersRead, deadline.Token);
@@ -527,6 +531,26 @@ internal sealed class NativeApiFixture : IDisposable
         if (!File.Exists(Registration)) return;
         var registration = JsonNode.Parse(await File.ReadAllTextAsync(Registration, token))!;
         await ProviderSetupTests.AssertStoppedAsync(registration["pid"]!.GetValue<int>(), token);
+    }
+
+    // Subscribe before reading so a cold, partial inventory cannot lose its readiness
+    // update. This is fixture-side readiness, not a product handler wait or write retry.
+    internal static async Task<JsonNode> ReadWhenAsync(HttpClient client, string path, Func<JsonNode, bool> ready, CancellationToken token)
+    {
+        using var events = await client.GetAsync("/api/event", HttpCompletionOption.ResponseHeadersRead, token);
+        events.EnsureSuccessStatusCode();
+        using var reader = new StreamReader(await events.Content.ReadAsStreamAsync(token));
+        while (true)
+        {
+            using var response = await client.GetAsync(path, token);
+            Assert.True(response.IsSuccessStatusCode, $"Native fixture readiness read failed ({(int)response.StatusCode}); private body omitted.");
+            var result = JsonNode.Parse(await response.Content.ReadAsStringAsync(token))!;
+            if (ready(result)) return result;
+            string? line;
+            do { line = await reader.ReadLineAsync(token); }
+            while (line is not null && !line.StartsWith("data:", StringComparison.Ordinal));
+            if (line is null) throw new IOException("Native fixture readiness event stream ended.");
+        }
     }
 
     internal async Task ConfigureProviderAndPluginAsync(string url, CancellationToken token)

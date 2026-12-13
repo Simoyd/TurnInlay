@@ -67,6 +67,7 @@ internal static class OpenCodeSidecarConnectionSecurity
         "OPENCODE_AUTH_CONTENT",
         "OPENCODE_CONFIG",
         "OPENCODE_CONFIG_CONTENT",
+        "OPENCODE_FLAGS",
         "OPENCODE_CONFIG_DIR",
         "OPENCODE_DB",
         "OPENCODE_DISABLE_CHANNEL_DB",

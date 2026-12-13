@@ -35,6 +35,7 @@ public sealed partial class NativeArtifactTests
                 () => session.SubmitAsync("before location shutdown", deadline.Token), deadline.Token);
             var id = session.SessionId;
             var originalMessages = session.Messages.Select(message => message.Id).ToArray();
+            var callsBeforeShutdown = provider.Bodies.Count;
             var before = session.ExportDiagnosticSnapshot().Events.Last().Sequence;
 
             // The debug eviction invokes the same native invalidation as LocationActivity's
@@ -52,7 +53,11 @@ public sealed partial class NativeArtifactTests
             Assert.Equal(id, session.SessionId);
             Assert.Equal(originalMessages, session.Messages.Select(message => message.Id));
             var locations = await client.GetFromJsonAsync<JsonArray>("/api/debug/location", deadline.Token);
-            Assert.Equal(reload, locations!.Any(location => location!["directory"]!.GetValue<string>() == workspace));
+            if (reload) Assert.Contains(locations!, location => location!["directory"]!.GetValue<string>() == workspace);
+            // A queued catalog update may reacquire an evicted Location. Cache residency
+            // is not conversation execution: shutdown must not replay or wake the model.
+            Assert.Single(session.ExportDiagnosticSnapshot().Events.Where(e => e.Sequence > before && e.EventType == "location.shutdown"));
+            Assert.Equal(callsBeforeShutdown, provider.Bodies.Count);
 
             await session.SetAgentAsync("plan", deadline.Token);
             Assert.Equal("plan", session.Capabilities.CurrentAgent);

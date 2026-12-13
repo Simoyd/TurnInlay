@@ -447,6 +447,7 @@ internal sealed class OpenCodeNativeSessionState
                 {
                     ["id"] = eventId, ["contentIndex"] = content.Count, ["attempt"] = data["attempt"]?.DeepClone(),
                     ["budget"] = facts["budget"]?.DeepClone(), ["scheduled"] = created,
+                    ["windowMs"] = facts["windowMs"]?.DeepClone(),
                     ["at"] = data["at"]?.DeepClone(), ["error"] = data["error"]?.DeepClone(),
                 });
             }
@@ -613,6 +614,7 @@ internal sealed class OpenCodeNativeSessionState
                     Number(retry, "started") is { } started ? DateTimeOffset.FromUnixTimeMilliseconds(started) : null,
                     Enum.TryParse<OpenCodeRetryDisposition>(String(retry, "disposition"), true, out var disposition) ? disposition : null)
                 { RecordedAt = Number(retry, "scheduled") is { } scheduled ? DateTimeOffset.FromUnixTimeMilliseconds(scheduled) : null,
+                    RetryWindow = Number(retry, "windowMs") is { } window ? TimeSpan.FromMilliseconds(window) : null,
                     NextAttemptMessageId = String(retry, "nextMessageID") });
             if (index == content.Length) break;
             var part = content[index];
@@ -684,7 +686,11 @@ internal sealed class OpenCodeNativeSessionState
         OpenCodeBackgroundActivityKind? kind = String(message["metadata"], "source") switch
         {
             "shell" => OpenCodeBackgroundActivityKind.Shell, "subagent" => OpenCodeBackgroundActivityKind.Subagent,
-            "experimental_image_generate" => OpenCodeBackgroundActivityKind.Image, _ => null,
+            // Older persisted image results retain the original tool name.
+            "experimental_image_generate" or "generate_image" => OpenCodeBackgroundActivityKind.Image,
+            "generate_video" => OpenCodeBackgroundActivityKind.Video,
+            "codemode" => OpenCodeBackgroundActivityKind.CodeMode,
+            _ => null,
         };
         if (kind is null) return null;
         var origin = message["metadata"]?["experimental"]?["subagent"];

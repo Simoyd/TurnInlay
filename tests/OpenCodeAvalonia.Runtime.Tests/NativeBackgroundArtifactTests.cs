@@ -105,7 +105,7 @@ public sealed partial class NativeArtifactTests
             if (last["role"]?.ToString() == "tool") return ("complete child body 😀\nsecond line", null, null);
             var text = last["content"]?.ToString() ?? "";
             if (text is "parent-one" or "parent-two")
-                return (null, "subagent", new { agent = "general", description = text, prompt = "child-question-" + text, background = true });
+                return (null, "subagent", new { agent = "general", description = text, prompt = "child-question-" + text });
             if (text.Contains("child-question-", StringComparison.Ordinal))
                 return (null, "question", new { questions = new[] { new { header = "Choice", question = "Continue?", options = new[] { new { label = "Yes", description = "Continue" } } } } });
             return ("parent done", null, null);

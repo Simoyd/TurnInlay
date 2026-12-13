@@ -62,6 +62,7 @@ public sealed class NativeRetryTests
         var projected = Assert.Single(state.ProjectMessages());
         var part = Assert.IsType<OpenCodeRetryMessagePart>(projected.Parts[0]);
         Assert.Equal(expected, part.Disposition); Assert.Equal(10, part.Attempt); Assert.Equal(10, part.MaxRetries);
+        Assert.Null(part.RetryWindow);
         Assert.Equal("msg_attempt", part.NextAttemptMessageId);
         Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(4000), part.StartedAt);
         Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1000), part.RecordedAt);
@@ -74,6 +75,28 @@ public sealed class NativeRetryTests
         Assert.Equal(2, saved.Parts.Count);
         Assert.Equal(part, Assert.IsType<OpenCodeRetryMessagePart>(saved.Parts[0]));
         Assert.Equal("continued content", Assert.IsType<OpenCodeTextMessagePart>(saved.Parts[1]).Text);
+    }
+
+    [Theory]
+    [InlineData(10, null)]
+    [InlineData(3, null)]
+    [InlineData(null, 3600000)]
+    public void RetryAllowanceKeepsGlobalOrdinalSeparateFromCountAndOfflineWindow(int? budget, int? windowMs)
+    {
+        var state = new OpenCodeNativeSessionState();
+        var assistant = NativeWire.Assistant("msg_attempt", ""); assistant["content"] = new JsonArray();
+        state.LoadTranscript(NativeWire.Transcript(1, NativeWire.Entry(1, assistant)));
+        var retry = NativeWire.Data("msg_attempt"); retry["attempt"] = 42; retry["at"] = 4000;
+        retry["experimental"] = new JsonObject { ["budget"] = budget, ["windowMs"] = windowMs };
+        retry["error"] = new JsonObject { ["type"] = "provider.network", ["message"] = "fixture transport failure" };
+        state.Apply(NativeWire.Event("session.retry.scheduled", retry, 2));
+        var projected = Assert.Single(state.ProjectMessages().Single().Parts.OfType<OpenCodeRetryMessagePart>());
+        Assert.Equal(41, projected.Attempt);
+        Assert.Equal(budget, projected.MaxRetries);
+        Assert.Equal(windowMs is { } window ? TimeSpan.FromMilliseconds(window) : (TimeSpan?)null, projected.RetryWindow);
+        var reloaded = new OpenCodeNativeSessionState();
+        reloaded.LoadTranscript(NativeWire.Transcript(2, NativeWire.Entry(1, state.Messages["msg_attempt"])));
+        Assert.Equal(projected, Assert.Single(reloaded.ProjectMessages().Single().Parts.OfType<OpenCodeRetryMessagePart>()));
     }
 
     [Theory]

@@ -38,6 +38,8 @@ public sealed partial class NativeArtifactTests
                 RestoreLatestAutosaveOnStart = false, PureMode = true, PreferredModel = new("native-fixture", "probe-model"),
             }, null, httpClientFactory: endpoint => new(new NativeRequestCounter(requests)) { BaseAddress = endpoint });
             await session.InitializeAsync(deadline.Token);
+            await UntilAsync(session, () => session.Capabilities.AvailableModels.Any(model => model.ProviderId == "native-fixture" && model.ModelId == "probe-model"),
+                () => Task.CompletedTask, deadline.Token);
             var initialBackgroundReads = requests.Count(request => request.Path.EndsWith("/background"));
             var invalidFlags = new ConcurrentQueue<OpenCodeSessionChangeKind>();
             session.Changed += (_, args) =>

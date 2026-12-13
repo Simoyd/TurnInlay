@@ -27,7 +27,7 @@ public sealed partial class NativeArtifactTests
             if (body.ToJsonString().Contains("Reply with only the title.", StringComparison.Ordinal)) return (null, null, null);
             var last = body["messages"]!.AsArray().Last()!;
             return last["role"]!.ToString() == "user" && destinations.TryGetValue(last["content"]!.ToString(), out var destination)
-                ? (null, "execute", new { code = "return await tools.opencode.session_move({directory:" + JsonSerializer.Serialize(destination) + "});" })
+                ? (null, "execute", new { code = "return await tools.opencode.session.move({directory:" + JsonSerializer.Serialize(destination) + "});" })
                 : ("native move fixture reply", null, null);
         };
         try

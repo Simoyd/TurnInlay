@@ -206,6 +206,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         startInfo.Environment["OPENCODE_AUTH_CONTENT"] = "{}";
         startInfo.Environment["OPENCODE_API_KEY"] = "provider-key";
         startInfo.Environment["OPENCODE_EXPERIMENTAL"] = "1";
+        startInfo.Environment["OPENCODE_FLAGS"] = "all";
         startInfo.Environment["OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS"] = "1";
         startInfo.Environment["OPENCODE_WORKSPACE_ID"] = "workspace-from-host";
         startInfo.Environment["OPENCODE_EXPERIMENTAL_WORKSPACES"] = "1";
@@ -226,6 +227,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_AUTH_CONTENT"));
         Assert.Equal("provider-key", startInfo.Environment["OPENCODE_API_KEY"]);
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_EXPERIMENTAL"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_FLAGS"));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS"));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_WORKSPACE_ID"));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_EXPERIMENTAL_WORKSPACES"));

@@ -198,6 +198,7 @@ public sealed partial class NativeArtifactTests
                 retry = Assert.Single(RetryParts(session.Messages));
                 Assert.Equal(1, retry.Attempt); // Producer's next attempt is 2; Core is zero based.
                 Assert.Equal(10, retry.MaxRetries);
+                Assert.Null(retry.RetryWindow);
                 Assert.NotNull(retry.RecordedAt);
                 Assert.True(retry.ScheduledAt > retry.RecordedAt);
                 Assert.Contains("partial fixture text", Texts(session.Messages));

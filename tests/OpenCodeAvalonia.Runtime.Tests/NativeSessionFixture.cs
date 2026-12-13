@@ -47,7 +47,7 @@ internal sealed class NativeSessionFixture : HttpMessageHandler
             var location = new JsonObject { ["directory"] = directory };
             result = path switch
             {
-                "/api/info" => NativeWire.Json("""{"version":"2.2.5-avalonia.dev"}"""),
+                "/api/info" => NativeWire.Json("""{"version":"2.5.1-avalonia.dev"}"""),
                 "/api/location" => new JsonObject { ["directory"] = directory, ["project"] = new JsonObject { ["id"] = "global", ["directory"] = directory, ["canonical"] = directory } },
                 "/api/provider" => new JsonObject { ["location"] = location, ["data"] = new JsonArray(NativeWire.Json("""{"id":"fixture","name":"Fixture","activation":"auto","package":"@opencode/ai/providers/openai-compatible","settings":{"apiKey":"PRIVATE_FIXTURE"}}""")) },
                 "/api/model" => new JsonObject { ["location"] = location, ["data"] = new JsonArray(NativeWire.Json("""{"providerID":"fixture","id":"model","modelID":"model","name":"Model","enabled":true,"variants":[],"capabilities":{"tools":true,"input":["text"],"output":["text"]},"time":{"released":0},"cost":[],"status":"active","limit":{"context":64000,"output":4096}}""")) },

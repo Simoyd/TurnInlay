@@ -816,7 +816,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
             WriteText(Path.Combine(repo.Root, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj"), "<Project />");
             WriteText(Path.Combine(repo.UpstreamRoot, "package.json"), "{\"name\":\"root\",\"packageManager\":\"bun@1.2.3\"}");
             WriteText(Path.Combine(repo.UpstreamRoot, "bun.lock"), CreateBunLock());
-            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "package.json"), "{\"name\":\"opencode\",\"version\":\"2.2.5\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "package.json"), "{\"name\":\"opencode\",\"version\":\"2.5.1\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
             WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "script", "build.ts"), "Bun.spawnSync([\"bun\",\"--version\"]);");
             var imagePath = Path.Combine(repo.UpstreamRoot, "packages", "app", "src", "assets", "icon.png");
             Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);

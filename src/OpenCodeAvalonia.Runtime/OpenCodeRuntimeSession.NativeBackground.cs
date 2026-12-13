@@ -24,7 +24,7 @@ public sealed partial class OpenCodeRuntimeSession
         var nextJobs = jobs.Cast<JsonObject>().Select(Copy).ToArray();
         if (nextJobs.Any(job => String(job, "id") is not { Length: > 0 }
             || String(job, "notificationID") is not { Length: > 0 } || String(job, "completionID") is not { Length: > 0 }
-            || String(job, "kind") is not ("shell" or "subagent" or "image")
+            || String(job, "kind") is not ("shell" or "subagent" or "image" or "video" or "codemode")
             || String(job, "status") is not ("running" or "completed" or "error" or "cancelled") || Number(job, "started") is null)
             || nextJobs.Select(job => String(job, "notificationID")).Distinct(StringComparer.Ordinal).Count() != nextJobs.Length)
             throw new InvalidDataException("Invalid native background job identity.");
@@ -85,7 +85,10 @@ public sealed partial class OpenCodeRuntimeSession
             var kind = String(job, "kind") switch
             {
                 "shell" => OpenCodeBackgroundActivityKind.Shell, "subagent" => OpenCodeBackgroundActivityKind.Subagent,
-                _ => OpenCodeBackgroundActivityKind.Image,
+                "image" => OpenCodeBackgroundActivityKind.Image,
+                "video" => OpenCodeBackgroundActivityKind.Video,
+                "codemode" => OpenCodeBackgroundActivityKind.CodeMode,
+                _ => throw new InvalidDataException("Invalid native background job kind."),
             };
             if (kind == OpenCodeBackgroundActivityKind.Subagent && job["origin"] is JsonObject origin)
             {

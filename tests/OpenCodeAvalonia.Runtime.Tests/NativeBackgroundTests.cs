@@ -228,6 +228,50 @@ public sealed partial class NativeChildTests
     }
 }
 
+public sealed class NativeBackgroundJobKindTests
+{
+    [Theory]
+    [InlineData("image", OpenCodeBackgroundActivityKind.Image)]
+    [InlineData("video", OpenCodeBackgroundActivityKind.Video)]
+    [InlineData("codemode", OpenCodeBackgroundActivityKind.CodeMode)]
+    public async Task AdmittedKindsRetainExactCompletionIdentityAcrossSettlementAndColdAttach(string kind, OpenCodeBackgroundActivityKind expected)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var wire = new NativeSessionFixture();
+        wire.Background["jobs"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = "job_fixture", ["notificationID"] = "msg_notice", ["completionID"] = "msg_completion", ["kind"] = kind,
+            ["status"] = "running", ["started"] = 1000, ["title"] = "Fixture job",
+        });
+        await using var session = wire.Session();
+        await session.InitializeAsync(deadline.Token);
+        var activity = Assert.Single(session.BackgroundActivities);
+        Assert.Equal(expected, activity.Kind);
+        Assert.Equal("msg_notice", activity.Id);
+        Assert.Equal("msg_completion", activity.CompletionMessageId);
+        Assert.Equal(OpenCodeBackgroundActivityState.Running, activity.State);
+        Assert.False(activity.CanReadShellOutput);
+        Assert.Null(activity.ChildSession);
+        wire.Background["jobs"]![0]!["status"] = "completed";
+        await NativeArtifactTests.UntilAsync(session, () => session.BackgroundActivities.Single().State == OpenCodeBackgroundActivityState.Settled, () =>
+        {
+            wire.Events.Send(NativeWire.Event("session.background.changed", new() { ["sessionID"] = NativeWire.Session }, directory: null));
+            return Task.CompletedTask;
+        }, deadline.Token);
+        var settled = Assert.Single(session.BackgroundActivities);
+        Assert.Equal(expected, settled.Kind);
+        Assert.Equal(activity.Id, settled.Id);
+        Assert.Equal(activity.CompletionMessageId, settled.CompletionMessageId);
+        Assert.Equal(OpenCodeBackgroundOutcome.Completed, settled.Outcome);
+        await session.DisposeAsync();
+        wire.Events = new();
+        wire.Events.Send(NativeWire.Event("server.connected", new(), directory: null));
+        await using var attached = wire.Session();
+        await attached.InitializeAsync(deadline.Token);
+        Assert.Equal(settled, Assert.Single(attached.BackgroundActivities));
+    }
+}
+
 public sealed class NativeBackgroundShellTests
 {
     private static JsonObject Job(bool location = true) => NativeWire.Json($$$"""

@@ -335,7 +335,7 @@ internal sealed class OpenCodeQuestionPromptViewItem : INotifyPropertyChanged
 
     {
 
-        var options = prompt.Options.Select(option => new OpenCodeQuestionOptionViewItem(option.Label, option.Description)).ToArray();
+        var options = prompt.Options.Select(option => new OpenCodeQuestionOptionViewItem(option.Value, option.Label, option.Description)).ToArray();
 
         return new OpenCodeQuestionPromptViewItem(prompt.Header, prompt.Question, prompt.AllowsMultiple, prompt.AllowsCustomAnswer, options);
 
@@ -351,7 +351,7 @@ internal sealed class OpenCodeQuestionPromptViewItem : INotifyPropertyChanged
 
         {
 
-            yield return option.Label;
+            yield return option.Value;
 
         }
 
@@ -379,10 +379,11 @@ internal sealed class OpenCodeQuestionOptionViewItem : INotifyPropertyChanged
 
 
 
-    public OpenCodeQuestionOptionViewItem(string label, string description)
+    public OpenCodeQuestionOptionViewItem(string value, string label, string description)
 
     {
 
+        Value = value;
         Label = label;
 
         Description = description;
@@ -394,6 +395,8 @@ internal sealed class OpenCodeQuestionOptionViewItem : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
 
+
+    public string Value { get; }
 
     public string Label { get; }
 

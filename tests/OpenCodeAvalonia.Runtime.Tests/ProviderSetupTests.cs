@@ -211,8 +211,8 @@ public sealed class ProviderSetupTests
         client.DefaultRequestHeaders.Add("x-opencode-directory", fixture.Root);
         using var agents = await client.GetAsync("/api/agent", deadline.Token);
         Assert.Equal(HttpStatusCode.OK, agents.StatusCode);
-        using var plugins = await client.GetAsync("/api/plugin", deadline.Token);
-        var inventory = JsonNode.Parse(await plugins.Content.ReadAsStringAsync(deadline.Token))!["data"]!.AsArray();
+        var inventory = (await NativeApiFixture.ReadWhenAsync(client, "/api/plugin",
+            result => result["data"]!.AsArray().Any(plugin => plugin!["source"]!["type"]!.ToString() == "builtin"), deadline.Token))["data"]!.AsArray();
         Assert.Contains(inventory, plugin => plugin!["source"]!["type"]!.ToString() == "builtin");
         Assert.DoesNotContain(inventory, plugin => plugin!["source"]!["type"]!.ToString() == "local");
         Assert.False(File.Exists(fixture.PluginMarker));

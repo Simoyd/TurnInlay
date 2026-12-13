@@ -66,9 +66,15 @@ public sealed partial class NativeArtifactTests
                 var id = cancel ? "frm_cancel" : "frm_answer";
                 await UntilAsync(session, () => session.PendingQuestion?.RequestId == id, async () =>
                     await Send(HttpMethod.Post, path + "/form", new { id, title = "Fixture form", fields = new[] { new { key = "choice", type = "string", required = true,
-                        options = new[] { new { value = "native-value", label = "Display value" } } } } }), deadline.Token);
+                        options = new[] { new { value = "other-value", label = "Display value" }, new { value = "native-value", label = "Display value" },
+                            new { value = "collision-value", label = "native-value" } } } } }), deadline.Token);
                 if (cancel) await session.RejectQuestionAsync(id, deadline.Token);
-                else await session.RespondToQuestionAsync(new(id, [["Display value"]]), deadline.Token);
+                else
+                {
+                    var choices = Assert.Single(session.PendingQuestion!.Questions).Options;
+                    Assert.Equal(new[] { "other-value", "native-value", "collision-value" }, choices.Select(option => option.Value));
+                    await session.RespondToQuestionAsync(new(id, [[choices[1].Value]]), deadline.Token);
+                }
                 var detail = await Send(HttpMethod.Get, path + "/form/" + id);
                 Assert.Equal(cancel ? "cancelled" : "answered", detail!["data"]!["state"]!["status"]!.GetValue<string>());
                 if (!cancel) Assert.Equal("native-value", detail["data"]!["state"]!["answer"]!["choice"]!.GetValue<string>());
@@ -330,6 +336,9 @@ public sealed partial class NativeArtifactTests
             await session.InitializeAsync(deadline.Token);
             Assert.Equal(OpenCodeSessionState.Ready, session.State);
             Assert.Contains(await session.ListSessionsAsync(cancellationToken: deadline.Token), s => s.Reference.SessionId == session.SessionId);
+            await UntilAsync(session, () => session.Capabilities.AvailableModels.Any(m => m.ProviderId == "native-fixture" && m.ModelId == "probe-model")
+                    && session.Capabilities.AvailableAgents.Count > 0,
+                () => Task.CompletedTask, deadline.Token);
             Assert.Contains(session.Capabilities.AvailableModels, m => m.ProviderId == "native-fixture" && m.ModelId == "probe-model");
             Assert.NotEmpty(session.Capabilities.AvailableAgents);
 

@@ -78,7 +78,7 @@ public sealed class NativeDirectInteractionTests
         fixture.Forms.Add(Form()); fixture.Forms.Add(Form("frm_cancel"));
         await using var session = fixture.Session();
         await session.InitializeAsync();
-        await session.RespondToQuestionAsync(new("frm_fixture", [["Safe mode"], ["7"], ["true"], ["Alpha", "Beta"]]));
+        await session.RespondToQuestionAsync(new("frm_fixture", [["safe"], ["7"], ["true"], ["a", "b"]]));
         Assert.True(JsonNode.DeepEquals(NativeWire.Json("""{"mode":"safe","count":7,"enabled":true,"tags":["a","b"]}"""),
             Assert.Single(fixture.Requests, r => r.Path.EndsWith("/reply")).Body!["answer"]));
         await session.RejectQuestionAsync("frm_cancel");
@@ -87,6 +87,31 @@ public sealed class NativeDirectInteractionTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToQuestionAsync(new("frm_fixture", [])));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.RejectQuestionAsync("frm_cancel"));
         Assert.Equal(count, fixture.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FormChoiceValuesSurviveDuplicateLabelsAndLabelValueCollisions(bool multiple)
+    {
+        using var fixture = new NativeSessionFixture();
+        var form = Form();
+        form["fields"] = new JsonArray(new JsonObject
+        {
+            ["key"] = "choice", ["type"] = multiple ? "multiselect" : "string", ["title"] = "Choice",
+            ["options"] = new JsonArray(NativeWire.Json("""{"value":"first","label":"Same"}"""),
+                NativeWire.Json("""{"value":"second","label":"Same"}"""), NativeWire.Json("""{"value":"third","label":"second"}""")),
+        });
+        fixture.Forms.Add(form);
+        await using var session = fixture.Session();
+        await session.InitializeAsync();
+        var options = Assert.Single(session.PendingQuestion!.Questions).Options;
+        Assert.Equal(new[] { "Same", "Same", "second" }, options.Select(option => option.Label));
+        Assert.Equal(new[] { "first", "second", "third" }, options.Select(option => option.Value));
+        Assert.NotEqual(options[0], options[1]);
+        await session.RespondToQuestionAsync(new("frm_fixture", [multiple ? [options[0].Value, options[1].Value] : [options[1].Value]]));
+        var sent = Assert.Single(fixture.Requests, request => request.Path.EndsWith("/reply")).Body!["answer"]!["choice"];
+        Assert.True(JsonNode.DeepEquals(multiple ? new JsonArray("first", "second") : JsonValue.Create("second"), sent));
     }
 
     [Theory]
@@ -111,7 +136,7 @@ public sealed class NativeDirectInteractionTests
             return null;
         };
         if (cancel) await session.RejectQuestionAsync("frm_fixture", deadline.Token);
-        else await session.RespondToQuestionAsync(new("frm_fixture", [["Safe mode"], ["7"], ["true"], []]), deadline.Token);
+        else await session.RespondToQuestionAsync(new("frm_fixture", [["safe"], ["7"], ["true"], []]), deadline.Token);
         Assert.Equal("Replacement", session.PendingQuestion?.Questions[0].Header);
     }
 
@@ -149,7 +174,7 @@ public sealed class NativeDirectInteractionTests
             ? throw new HttpRequestException("fixture write rejected", null, HttpStatusCode.Conflict) : Task.FromResult<JsonNode?>(null);
         await using var session = fixture.Session();
         await session.InitializeAsync();
-        await Assert.ThrowsAsync<HttpRequestException>(() => session.RespondToQuestionAsync(new("frm_fixture", [["Safe mode"], ["7"], ["true"], []])));
+        await Assert.ThrowsAsync<HttpRequestException>(() => session.RespondToQuestionAsync(new("frm_fixture", [["safe"], ["7"], ["true"], []])));
         Assert.NotNull(session.PendingQuestion);
         Assert.Single(fixture.Requests, request => request.Path.EndsWith("/reply"));
     }

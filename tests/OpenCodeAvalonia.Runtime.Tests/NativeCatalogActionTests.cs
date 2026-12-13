@@ -93,6 +93,33 @@ public sealed class NativeCatalogActionTests
         Assert.DoesNotContain("PRIVATE_", visible);
     }
 
+    [Fact]
+    public async Task ColdEmptyCatalogRefreshesFromNativeUpdatesWithoutReinitializingSession()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var fixture = new NativeSessionFixture();
+        var loaded = false;
+        fixture.Override = (path, _) => Task.FromResult<JsonNode?>(path switch
+        {
+            "/api/model" => Located(loaded ? new JsonArray(Model()) : new JsonArray()),
+            "/api/model/default" => Located(loaded ? Model() : null),
+            _ => null,
+        });
+        await using var session = fixture.Session();
+        await session.InitializeAsync(deadline.Token);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Empty(session.Capabilities.AvailableModels);
+        loaded = true;
+        await NativeArtifactTests.UntilAsync(session, () => session.Capabilities.AvailableModels.Any(model => model.ModelId == "variant-model"), () =>
+        {
+            fixture.Events.Send(NativeWire.Event("model.updated", new()));
+            return Task.CompletedTask;
+        }, deadline.Token);
+        Assert.Equal(NativeWire.Session, session.SessionId);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Single(fixture.Requests.Where(request => request.Path.EndsWith("/transcript")));
+    }
+
     [Theory]
     [InlineData("duplicate-model")]
     [InlineData("missing-id")]

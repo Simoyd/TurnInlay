@@ -232,7 +232,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
         }
 
         internal void WriteManifest(string sourceRequest) =>
-            Write(Path.Combine(UpstreamRoot, "packages", "cli", "package.json"), $"{{\"name\":\"opencode\",\"version\":\"2.2.5\",\"dependencies\":{{\"ghostty-web\":\"{sourceRequest}\"}}}}");
+            Write(Path.Combine(UpstreamRoot, "packages", "cli", "package.json"), $"{{\"name\":\"opencode\",\"version\":\"2.5.1\",\"dependencies\":{{\"ghostty-web\":\"{sourceRequest}\"}}}}");
 
         internal void WriteLock(
             string sourceRequest = SourceRequest,

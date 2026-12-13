@@ -54,11 +54,13 @@ public sealed partial class NativeArtifactTests
         var entries = (await Read("/api/config")).AsArray();
         Assert.DoesNotContain(entries, entry => entry?["path"]?.GetValue<string>() == Path.Combine(config, "opencode.json"));
         Assert.Contains(entries, entry => entry?["info"]?["shell"]?.GetValue<string>() == "private-sentinel");
-        var agents = (await Read("/api/agent"))["data"]!.AsArray();
+        var agents = (await NativeApiFixture.ReadWhenAsync(client, "/api/agent?location[directory]=" + Uri.EscapeDataString(fixture.Root),
+            result => result["data"]!.AsArray().Any(agent => agent?["id"]?.GetValue<string>() == "local"), deadline.Token))["data"]!.AsArray();
         Assert.DoesNotContain(agents, agent => agent?["id"]?.GetValue<string>() == "aliased");
         var local = Assert.Single(agents, agent => agent?["id"]?.GetValue<string>() == "local")!;
         Assert.Equal("deny", local["permissions"]!.AsArray().Last()!["effect"]!.GetValue<string>());
-        var skills = (await Read("/api/skill"))["data"]!.AsArray();
+        var skills = (await NativeApiFixture.ReadWhenAsync(client, "/api/skill?location[directory]=" + Uri.EscapeDataString(fixture.Root),
+            result => new[] { "local", "requested" }.All(id => result["data"]!.AsArray().Any(skill => skill?["id"]?.GetValue<string>() == id)), deadline.Token))["data"]!.AsArray();
         Assert.DoesNotContain(skills, skill => skill?["id"]?.GetValue<string>() == "aliased");
         Assert.Contains(skills, skill => skill?["id"]?.GetValue<string>() == "local");
         Assert.Contains(skills, skill => skill?["id"]?.GetValue<string>() == "requested");

@@ -32,7 +32,7 @@ public sealed class OpenCodeRuntimeSidecarIdentityTests
     [Trait("Risk", "RuntimeSidecar")]
     public void OfficialAndArbitraryCustomVersionsAreRejectedByIdentityGate()
     {
-        foreach (var version in new[] { "2.2.5", "v2.2.5", "2.2.5-avalonia.local-test", "1.19.5-avalonia.dev", "1.16.2-avalonia.20260608.1" })
+        foreach (var version in new[] { "2.5.1", "v2.5.1", "2.5.1-avalonia.local-test", "2.2.5-avalonia.dev", "1.19.5-avalonia.dev", "1.16.2-avalonia.20260608.1" })
         {
             Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(version));
             Assert.Equal(OpenCodeRuntimeSidecarIdentityKind.Unsupported, OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind(version));
@@ -160,7 +160,7 @@ public sealed class OpenCodeRuntimeSidecarIdentityTests
             runtimeIdentifier = asset.RuntimeIdentifier, configuration = "Debug",
             parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
             upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-            upstreamPackageVersion = "2.2.5", distName = "cli-test", executableName = asset.ExecutableName,
+            upstreamPackageVersion = "2.5.1", distName = "cli-test", executableName = asset.ExecutableName,
             installCommand = "test install", buildCommand = "test build",
             normalization = new
             {
