@@ -24,6 +24,25 @@ namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
 [Collection(ZellijHeadlessCollection.Name)]
 public sealed partial class ZellijSampleHostTests
 {
+    [Fact]
+    public async Task ColdCatalogUsesNativeUpdateAndHonorsCancellation()
+    {
+        var model = new OpenCodeModelSelection("fixture", "loaded");
+        await using var session = new ZellijTestSession("cold", CreateCapabilities(model, []));
+        var loading = ZellijSampleModelCatalogLoader.ReadStartupCatalogAsync(session, CancellationToken.None);
+        session.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+        Assert.False(loading.IsCompleted);
+        session.SetCapabilities(CreateCapabilities(model, [model]));
+        session.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+        Assert.Equal(model.ModelId, Assert.Single((await loading).AvailableModels).ModelId);
+
+        session.SetCapabilities(CreateCapabilities(model, []));
+        using var cancel = new CancellationTokenSource();
+        var cancelled = ZellijSampleModelCatalogLoader.ReadStartupCatalogAsync(session, cancel.Token);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+    }
+
     private const double ThinPaneGap = 1;
     private static readonly Thickness ZeroControlChromePadding = new(0);
     private static readonly Thickness ThinPaneThickness = new(ThinPaneGap);

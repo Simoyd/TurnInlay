@@ -199,7 +199,36 @@ internal static class ZellijSampleModelCatalogLoader
     {
         await using var session = new OpenCodeRuntimeSession(configuration, storageRoot, OpenCodePersistenceOptions.Disabled);
         await session.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        return session.Capabilities;
+        return await ReadStartupCatalogAsync(session, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<OpenCodeSessionCapabilities> ReadStartupCatalogAsync(
+        IOpenCodeSession session, CancellationToken cancellationToken)
+    {
+        // The one-shot session would otherwise dispose its event subscription before cold plugins load.
+        // Use the CLI's five-second activation allowance, but wait for native updates, never poll.
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Observe()
+        {
+            var catalog = session.Capabilities;
+            if (catalog.ProviderCatalogRouteState != OpenCodeRuntimeRouteSupport.Supported
+                || catalog.AvailableModels.Count > 0 || session.State == OpenCodeSessionState.Faulted)
+                ready.TrySetResult();
+        }
+        void Changed(object? sender, OpenCodeSessionChangedEventArgs args) => Observe();
+
+        session.Changed += Changed;
+        try
+        {
+            Observe(); // Subscribe before checking so that an update cannot slip between them.
+            try { await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false); }
+            catch (TimeoutException) { /* A genuinely empty catalog uses normal setup/retry handling. */ }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (session.State == OpenCodeSessionState.Faulted)
+                throw new InvalidOperationException("Native catalog discovery stopped before activation.");
+            return session.Capabilities;
+        }
+        finally { session.Changed -= Changed; }
     }
 
     private static bool IsBuiltInSidecarStartupFailure(Exception exception)
