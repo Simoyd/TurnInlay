@@ -9,7 +9,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
@@ -1031,13 +1030,10 @@ public sealed partial class ZellijSampleHostTests
                     throw new InvalidOperationException("Built-in OpenCode sidecar process startup failed. managed WSL sidecar unavailable");
                 },
             };
-            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var managedWslWorkspace = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu",
                 @"\\wsl.localhost\Ubuntu\home\operator\repo",
-                "/home/operator/repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/repo");
             foreach (var tab in window.Tabs)
             {
                 tab.Workspace = managedWslWorkspace;
@@ -1094,13 +1090,10 @@ public sealed partial class ZellijSampleHostTests
         {
             var startAttempts = new List<string>();
             var loadCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var managedWslWorkspace = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu-24.04",
                 @"\\wsl.localhost\Ubuntu-24.04\home\operator\repo",
-                "/home/operator/repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/repo");
             var window = new MainWindow(settings)
             {
                 ModelCatalogLoaderWithStorageForTesting = (configuration, storageRoot, _) =>
@@ -2399,8 +2392,11 @@ public sealed partial class ZellijSampleHostTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task ShellStateDropsManualWslTargetToLocalAndDropsExactSession()
+    [Theory]
+    [InlineData("legacy")]
+    [InlineData("missing")]
+    [InlineData("local-looking")]
+    public async Task ShellStateRetiredTargetNeverAttachesAnExactSession(string bindingKind)
     {
         using var workspace = TemporaryDirectory.Create();
         using var stateDirectory = TemporaryDirectory.Create();
@@ -2424,11 +2420,12 @@ public sealed partial class ZellijSampleHostTests
                         {
                             PreferredModel = preferredModel,
                             SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
-                            SessionBinding = new ZellijSampleSessionBindingState(
-                                ZellijSampleWorkspaceTargetKind.WslDistro,
-                                "Ubuntu",
-                                "/home/operator/repo",
-                                "http://localhost:4096/"),
+                            SessionBinding = bindingKind switch
+                            {
+                                "legacy" => new(ZellijSampleWorkspaceTargetKind.WslDistro, "Ubuntu", "/home/operator/repo", "http://localhost:4096/"),
+                                "local-looking" => new(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, null, workspace.Path),
+                                _ => null,
+                            },
                         },
                     ])
                 {
@@ -2453,7 +2450,6 @@ public sealed partial class ZellijSampleHostTests
             });
 
             Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, recovered.Tabs[0].Workspace.TargetKind);
-            Assert.Null(recovered.Tabs[0].Workspace.ServerEndpoint);
             Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
             Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
             Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
@@ -2767,17 +2763,13 @@ public sealed partial class ZellijSampleHostTests
             };
             var pane = window.Tabs[0].Panes[0];
             pane.PreferredModel = oldSelection;
-            pane.StartupFailed = true;
             pane.StartupFailureKind = ZellijSampleStartupFailureKind.ConfigurationBlocked;
             StubPaneLifecycle(pane);
 
-            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var managedWslWorkspace = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu",
                 "/home/operator/repo",
-                "/home/operator/repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/repo");
 
             Assert.True(await window.ChangePaneWorkspaceAsync(pane, managedWslWorkspace));
 
@@ -2821,23 +2813,16 @@ public sealed partial class ZellijSampleHostTests
             };
             var pane = window.Tabs[0].Panes[0];
             pane.PreferredModel = new OpenCodeModelSelection("provider", "old-model", "thinking");
-            pane.StartupFailed = true;
             pane.StartupFailureKind = ZellijSampleStartupFailureKind.ConfigurationBlocked;
 
-            var targetA = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var targetA = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu-A",
                 @"\\wsl.localhost\Ubuntu-A\home\operator\repo-a",
-                "/home/operator/repo-a",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
-            var targetB = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "/home/operator/repo-a");
+            var targetB = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu-B",
                 @"\\wsl.localhost\Ubuntu-B\home\operator\repo-b",
-                "/home/operator/repo-b",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/repo-b");
 
             var targetATask = window.ChangePaneWorkspaceAsync(pane, targetA);
             await targetAEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -2917,20 +2902,14 @@ public sealed partial class ZellijSampleHostTests
                 return Task.CompletedTask;
             });
 
-            var targetA = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var targetA = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu-A",
                 @"\\wsl.localhost\Ubuntu-A\home\operator\repo-a",
-                "/home/operator/repo-a",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
-            var targetB = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "/home/operator/repo-a");
+            var targetB = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu-B",
                 @"\\wsl.localhost\Ubuntu-B\home\operator\repo-b",
-                "/home/operator/repo-b",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/repo-b");
 
             try
             {
@@ -3020,27 +2999,18 @@ public sealed partial class ZellijSampleHostTests
             var pane = window.Tabs[0].Panes[0];
             pane.PreferredModel = new OpenCodeModelSelection("provider", "old-model", "thinking");
 
-            var targetA = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var targetA = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu-A",
                 @"\\wsl.localhost\Ubuntu-A\home\operator\repo-a",
-                "/home/operator/repo-a",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
-            var targetB = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "/home/operator/repo-a");
+            var targetB = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu-B",
                 @"\\wsl.localhost\Ubuntu-B\home\operator\repo-b",
-                "/home/operator/repo-b",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
-            var targetC = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+                "/home/operator/repo-b");
+            var targetC = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu-C",
                 @"\\wsl.localhost\Ubuntu-C\home\operator\repo-c",
-                "/home/operator/repo-c",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/repo-c");
 
             pane.WorkspaceOverride = targetA.DisplayPath;
             pane.WorkspaceOverrideReference = targetA;
@@ -3111,13 +3081,10 @@ public sealed partial class ZellijSampleHostTests
                 pane.PreferredModel = oldSelection;
             }
 
-            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var managedWslWorkspace = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu",
                 "/home/operator/repo",
-                "/home/operator/repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/repo");
 
             Assert.True(await window.ChangeWorkspaceAsync(window.Tabs[0].Id, managedWslWorkspace));
 
@@ -3152,13 +3119,10 @@ public sealed partial class ZellijSampleHostTests
                     return Task.CompletedTask;
                 },
             };
-            window.Tabs[0].Workspace = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            window.Tabs[0].Workspace = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu",
                 @"\\wsl.localhost\Ubuntu\home\operator\repo",
-                "/home/operator/repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/repo");
             window.Tabs[0].WorkspaceDefaultModel = model;
             foreach (var existingPane in window.Tabs[0].Panes)
             {
@@ -3404,108 +3368,6 @@ public sealed partial class ZellijSampleHostTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task ExactSessionRestoreDropsBindingWhenTargetOrServerPathDiffers()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        using var stateDirectory = TemporaryDirectory.Create();
-        var statePath = Path.Combine(stateDirectory.Path, "mismatched-target-state.json");
-        var state = new ZellijSampleShellState(
-            ZellijSampleShellState.CurrentSchemaVersion,
-            "tab-a",
-            WorkspaceHeadersOnLeft: false,
-            NextWorkspaceOrdinal: 2,
-            [
-                new ZellijSampleShellTabState(
-                    "tab-a",
-                    "Recovered WSL",
-                    "/home/operator/new",
-                    "test1",
-                    2,
-                    new Dictionary<string, string>(),
-                    [
-                        new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-wrong-target")
-                        {
-                            SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
-                            SessionBinding = new ZellijSampleSessionBindingState(ZellijSampleWorkspaceTargetKind.WslDistro, "Ubuntu", "/home/operator/old"),
-                        },
-                    ])
-                {
-                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
-                        ZellijSampleWorkspaceTargetKind.WslDistro,
-                        "Ubuntu",
-                        "http://localhost:4096/",
-                        "/home/operator/new"),
-                },
-            ]);
-        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-
-        await _session.Dispatch(() =>
-        {
-            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
-
-            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
-            Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
-            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
-
-            recovered.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task ExactSessionRestoreDropsBindingWhenEndpointDiffers()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        using var stateDirectory = TemporaryDirectory.Create();
-        var statePath = Path.Combine(stateDirectory.Path, "mismatched-endpoint-state.json");
-        var state = new ZellijSampleShellState(
-            ZellijSampleShellState.CurrentSchemaVersion,
-            "tab-a",
-            WorkspaceHeadersOnLeft: false,
-            NextWorkspaceOrdinal: 2,
-            [
-                new ZellijSampleShellTabState(
-                    "tab-a",
-                    "Recovered stale WSL",
-                    workspace.Path,
-                    "test1",
-                    2,
-                    new Dictionary<string, string>(),
-                    [
-                        new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-wrong-endpoint")
-                        {
-                            SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
-                            SessionBinding = new ZellijSampleSessionBindingState(
-                                ZellijSampleWorkspaceTargetKind.WslDistro,
-                                "Ubuntu",
-                                "/home/operator/repo",
-                                "http://localhost:4096/"),
-                        },
-                    ])
-                {
-                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
-                        ZellijSampleWorkspaceTargetKind.WslDistro,
-                        "Ubuntu",
-                        "http://localhost:4097/",
-                        "/home/operator/repo"),
-                },
-            ]);
-        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-
-        await _session.Dispatch(() =>
-        {
-            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
-
-            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
-            Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
-            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
-
-            recovered.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
     [Theory]
     [InlineData("acquisition")]
     [InlineData("authority")]
@@ -3626,63 +3488,6 @@ public sealed partial class ZellijSampleHostTests
             Assert.DoesNotContain(staleEndpoint, exportedJson, StringComparison.Ordinal);
             Assert.DoesNotContain("secret", exportedJson, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("token", exportedJson, StringComparison.OrdinalIgnoreCase);
-
-            recovered.Close();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task ExactSessionRestoreDropsManualWslSessionWhenBindingIsMissing()
-    {
-        using var workspace = TemporaryDirectory.Create();
-        using var stateDirectory = TemporaryDirectory.Create();
-        var statePath = Path.Combine(stateDirectory.Path, "missing-wsl-binding-state.json");
-        var model = new OpenCodeModelSelection("provider", "model");
-        var state = new ZellijSampleShellState(
-            ZellijSampleShellState.CurrentSchemaVersion,
-            "tab-a",
-            WorkspaceHeadersOnLeft: false,
-            NextWorkspaceOrdinal: 2,
-            [
-                new ZellijSampleShellTabState(
-                    "tab-a",
-                    "Recovered WSL",
-                    "/home/operator/repo",
-                    "test1",
-                    2,
-                    new Dictionary<string, string>(),
-                    [
-                        new ZellijSampleShellPaneState("a-1", "Operator", null, "ses-missing-binding")
-                        {
-                            PreferredModel = model,
-                            SessionRunTarget = new ZellijSampleRunTargetState("provider", "model"),
-                        },
-                    ])
-                {
-                    WorkspaceDefaultModel = model,
-                    WorkspaceTarget = new ZellijSampleWorkspaceTargetState(
-                        ZellijSampleWorkspaceTargetKind.WslDistro,
-                        "Ubuntu",
-                        "http://localhost:4096/",
-                        "/home/operator/repo"),
-                },
-            ]);
-        await File.WriteAllTextAsync(statePath, JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-
-        await _session.Dispatch(async () =>
-        {
-            var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
-
-            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionId);
-            Assert.Null(recovered.Tabs[0].Panes[0].SessionRunTarget);
-            Assert.Null(recovered.Tabs[0].Panes[0].RestoredSessionBinding);
-            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, recovered.Tabs[0].Workspace.TargetKind);
-
-            var exported = recovered.ExportShellStateForTesting();
-            Assert.Equal(ZellijSampleWorkspaceTargetKind.LocalCurrentRid, exported.Tabs[0].WorkspaceTarget?.Kind);
-            Assert.Null(exported.Tabs[0].Panes[0].ExistingSessionId);
-            Assert.Null(exported.Tabs[0].Panes[0].SessionBinding);
 
             recovered.Close();
             return true;
@@ -5159,7 +4964,7 @@ public sealed partial class ZellijSampleHostTests
             Assert.Equal(ZellijSampleWorkspaceTargetKind.WslDistro, resultWorkspace.TargetKind);
             Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, resultWorkspace.AcquisitionKind);
             Assert.Equal("Ubuntu-24.04", resultWorkspace.Authority);
-            Assert.Equal("/home/operator/manual-canonical", resultWorkspace.ServerPath);
+            Assert.Equal("/home/operator/manual-canonical", resultWorkspace.ExecutionPath);
 
             window.Close();
             return true;
@@ -5183,37 +4988,28 @@ public sealed partial class ZellijSampleHostTests
                 existingPane.PreferredModel = model;
             }
 
-            var workspaceTarget = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var workspaceTarget = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu",
                 "/mnt/c/source/repo",
-                "/mnt/c/source/repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/mnt/c/source/repo");
             Assert.True(await window.ChangeWorkspaceAsync(window.Tabs[0].Id, workspaceTarget));
             Assert.Contains(warningText, window.StatusText, StringComparison.Ordinal);
             Assert.Contains("updated", window.StatusText, StringComparison.Ordinal);
 
-            var paneTarget = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var paneTarget = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu",
                 "/mnt/d/source/pane-repo",
-                "/mnt/d/source/pane-repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/mnt/d/source/pane-repo");
             var pane = window.Tabs[0].Panes[0];
             pane.IsStarted = true;
             Assert.True(await window.ChangePaneWorkspaceAsync(pane, paneTarget));
             Assert.Contains(warningText, window.StatusText, StringComparison.Ordinal);
             Assert.Contains("Switched", window.StatusText, StringComparison.Ordinal);
 
-            var addedTarget = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var addedTarget = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu",
                 "/mnt/e/source/added-repo",
-                "/mnt/e/source/added-repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/mnt/e/source/added-repo");
             var added = Assert.IsType<ZellijSampleTab>(window.AddWorkspace("Mounted workspace", addedTarget));
             Assert.Contains(warningText, window.StatusText, StringComparison.Ordinal);
             Assert.Contains("Added workspace", window.StatusText, StringComparison.Ordinal);
@@ -5303,30 +5099,6 @@ public sealed partial class ZellijSampleHostTests
             window.Close();
             return true;
         }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task WorkspaceEditorStartLocationRetriesHomeWhenEditedFolderCannotResolve()
-    {
-        using var editedWorkspace = TemporaryDirectory.Create();
-        var userHome = GetExistingUserHome();
-        var requestedPaths = new List<string>();
-
-        var startLocation = await MainWindow.ResolveSuggestedStartLocationAsync(editedWorkspace.Path, ResolveFolderAsync);
-
-        Assert.Null(startLocation);
-        Assert.Equal(new[] { Path.GetFullPath(editedWorkspace.Path), Path.GetFullPath(userHome) }, requestedPaths);
-
-        Task<IStorageFolder?> ResolveFolderAsync(string path)
-        {
-            requestedPaths.Add(Path.GetFullPath(path));
-            if (requestedPaths.Count == 1)
-            {
-                throw new InvalidOperationException("edited folder cannot be resolved by storage provider");
-            }
-
-            return Task.FromResult<IStorageFolder?>(null);
-        }
     }
 
     [Fact]
@@ -8074,8 +7846,12 @@ public sealed partial class ZellijSampleHostTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task AllActiveSubagentPanelsBuiltInMonitorPendingApprovalCancelsGraceAndShowsDirectApprovalActions()
+    [Theory]
+    [InlineData(false, false, "routing-selection-unconfirmed")]
+    [InlineData(true, false, "routed-selected-visible")]
+    [InlineData(true, true, "routed-selected-but-ui-suppressed")]
+    public async Task AllActiveMonitorCopiesPermissionFactsAndKeepsDirectApprovalAvailable(
+        bool parentSelectedChildApproval, bool parentHasDirectApproval, string expectedClassification)
     {
         using var workspace = TemporaryDirectory.Create();
         var graceDelays = new List<TaskCompletionSource>();
@@ -8132,6 +7908,14 @@ public sealed partial class ZellijSampleHostTests
             window.ObserveChildTaskLifecyclesForTesting(source.Id, completed);
             await WaitUntilAsync(() => graceDelays.Count == 1);
             childSession.SetPendingApprovalRequestOnly("approval-1");
+            if (parentSelectedChildApproval)
+            {
+                sourceSession.RoutedPendingApproval = childSession.PendingApproval;
+            }
+            if (parentHasDirectApproval)
+            {
+                sourceSession.SetPendingApprovalRequestOnly("parent-approval");
+            }
             await WaitUntilAsync(() => slot.HasPendingApprovalRequest);
             graceDelays[0].SetResult();
             await Task.Delay(50);
@@ -8153,6 +7937,7 @@ public sealed partial class ZellijSampleHostTests
             {
                 var root = debugDocument.RootElement;
                 Assert.Equal("opencode-permission-debug.v2", root.GetProperty("kind").GetString());
+                Assert.Equal(expectedClassification, root.GetProperty("classification").GetString());
                 Assert.Equal("subagent-slot", root.GetProperty("paneLink").GetProperty("linkMode").GetString());
                 Assert.Equal(source.Id, root.GetProperty("paneLink").GetProperty("sourcePaneId").GetString());
                 Assert.True(root.GetProperty("taskBinding").GetProperty("available").GetBoolean());
@@ -8329,113 +8114,6 @@ public sealed partial class ZellijSampleHostTests
             window.Close();
             return true;
         }, CancellationToken.None);
-    }
-
-    [Theory]
-    [InlineData("routed-approval", true, 1, "routed-selected-visible")]
-    [InlineData("direct-approval", true, 1, "routed-selected-but-ui-suppressed")]
-    [InlineData("none", false, 1, "request-stale")]
-    [InlineData("none", false, 0, "permission-route-missing-target")]
-    public void PermissionDebugClassificationDistinguishesVisibleSuppressedAndStaleRoutes(
-        string visiblePendingKind,
-        bool latestRouteContainsTarget,
-        int historicalPresenceCount,
-        string expectedClassification)
-    {
-        var parentSource = new OpenCodePermissionDebugInfoParentSourceSnapshot(
-            true,
-            ParentPaneId: "parent-pane",
-            ActiveSessionId: "parent-session",
-            State: "WaitingForApproval",
-            RoutedPendingApprovalIds: latestRouteContainsTarget ? ["approval-target"] : [],
-            VisiblePendingKind: visiblePendingKind);
-        var taskBinding = new OpenCodePermissionDebugInfoTaskBindingSnapshot(
-            true,
-            ExpectedParentSessionId: "parent-session",
-            ExpectedSourceMessageId: "msg-parent",
-            ExpectedToolCallId: "call-task",
-            ChildSessionId: "child-session",
-            MatchCount: 1,
-            Active: true,
-            Foreground: true,
-            Terminal: false,
-            Background: false);
-        var eventRefreshStatus = new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(
-            true,
-            RecentRelevantEventCount: 1,
-            ChildOperatorEventObserved: true,
-            PermissionRouteObserved: true,
-            PermissionRouteContainedTarget: latestRouteContainsTarget,
-            PermissionRouteTargetPresenceCount: historicalPresenceCount);
-        var request = new OpenCodePermissionDebugInfoRequestContext(
-            "approval-target",
-            "child-session",
-            "edit",
-            1,
-            "call-child",
-            "msg-child",
-            [],
-            Current: true,
-            Stale: false);
-
-        Assert.Equal(expectedClassification, InvokePermissionDebugClassification(parentSource, taskBinding, eventRefreshStatus, request));
-    }
-
-    [Theory]
-    [InlineData(true, null, null, "routed-selected-but-ui-suppressed")]
-    [InlineData(false, "discarded:operator-state-revision", null, "apply-discarded")]
-    [InlineData(false, "applied", "duplicate-child-session", "safe-route-rejected:duplicate-child-session")]
-    public void PermissionDebugClassificationUsesSelectedTargetApplyStatusAndRuntimeSafeTaskReasons(
-        bool routedSelectedContainedTarget,
-        string? latestApplyStatus,
-        string? safeTaskReason,
-        string expectedClassification)
-    {
-        var parentSource = new OpenCodePermissionDebugInfoParentSourceSnapshot(
-            true,
-            ParentPaneId: "parent-pane",
-            ActiveSessionId: "parent-session",
-            State: "WaitingForApproval",
-            RoutedPendingApprovalIds: ["different-visible-approval"],
-            VisiblePendingKind: "routed-approval");
-        var taskBinding = new OpenCodePermissionDebugInfoTaskBindingSnapshot(
-            true,
-            ExpectedParentSessionId: "parent-session",
-            ExpectedSourceMessageId: "msg-parent",
-            ExpectedToolCallId: "call-task",
-            ChildSessionId: "child-session",
-            MatchCount: 1,
-            Active: true,
-            Foreground: true,
-            Terminal: false,
-            Background: false);
-        var eventRefreshStatus = new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(
-            true,
-            RecentRelevantEventCount: 1,
-            ChildOperatorEventObserved: true,
-            PermissionRouteObserved: true,
-            PermissionRouteContainedTarget: true,
-            PermissionRouteTargetPresenceCount: 1,
-            RoutedSelectedContainedTarget: routedSelectedContainedTarget,
-            LatestPermissionRouteApplyStatus: latestApplyStatus,
-            TargetSafeTask: new OpenCodePermissionDebugInfoSafeTaskSnapshot(
-                "child-session",
-                CandidateCount: safeTaskReason is null ? 1 : 2,
-                SafeCandidateCount: safeTaskReason is null ? 1 : 2,
-                SelectedSafeTaskCount: safeTaskReason is null ? 1 : 0,
-                RejectionReasonCounts: safeTaskReason is null ? [] : [new OpenCodePermissionDebugInfoIdCount(safeTaskReason, 1)]));
-        var request = new OpenCodePermissionDebugInfoRequestContext(
-            "approval-target",
-            "child-session",
-            "edit",
-            1,
-            "call-child",
-            "msg-child",
-            [],
-            Current: true,
-            Stale: false);
-
-        Assert.Equal(expectedClassification, InvokePermissionDebugClassification(parentSource, taskBinding, eventRefreshStatus, request));
     }
 
     [Theory]
@@ -11968,7 +11646,6 @@ public sealed partial class ZellijSampleHostTests
                 startAttempts++;
                 return Task.CompletedTask;
             };
-            pane.StartupFailed = true;
             pane.StartupFailureKind = ZellijSampleStartupFailureKind.ConfigurationBlocked;
             pane.LastStartupErrorDetails = "stale configuration block";
             pane.PreferredModel = new OpenCodeModelSelection("provider-a", "model-a");
@@ -11979,13 +11656,10 @@ public sealed partial class ZellijSampleHostTests
             pane.LastKnownSessionState = OpenCodeSessionState.Running;
             pane.LastKnownSessionStatusText = "stale running state";
 
-            var managedWslWorkspace = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var managedWslWorkspace = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu-24.04",
                 "/home/operator/new-repo",
-                "/home/operator/new-repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/new-repo");
 
             Assert.True(await window.ChangePaneWorkspaceAsync(pane, managedWslWorkspace));
 
@@ -12256,13 +11930,10 @@ public sealed partial class ZellijSampleHostTests
             await window.StartPaneAsync("a-1");
             Assert.True(pane.IsStarted);
 
-            var attemptedWorkspace = new ZellijSampleWorkspaceReference(
-                ZellijSampleWorkspaceTargetKind.WslDistro,
+            var attemptedWorkspace = ZellijSampleWorkspaceReference.ManagedWsl(
                 "Ubuntu",
                 "/home/operator/repo",
-                "/home/operator/repo",
-                null,
-                OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+                "/home/operator/repo");
             pane.StartControlAsync = (_, _) => throw new InvalidOperationException("managed launch failed before endpoint assignment");
 
             Assert.False(await window.ChangePaneWorkspaceAsync(pane, attemptedWorkspace));
@@ -13689,17 +13360,6 @@ public sealed partial class ZellijSampleHostTests
             .Where(presenter => string.Equals(presenter.Name, "PART_ContentPresenter", StringComparison.Ordinal)));
     }
 
-    private static string InvokePermissionDebugClassification(
-        OpenCodePermissionDebugInfoParentSourceSnapshot parentSource,
-        OpenCodePermissionDebugInfoTaskBindingSnapshot taskBinding,
-        OpenCodePermissionDebugInfoEventRefreshStatusSnapshot eventRefreshStatus,
-        OpenCodePermissionDebugInfoRequestContext request)
-    {
-        var method = typeof(MainWindow).GetMethod("ClassifyPermissionDebugInfo", BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        return Assert.IsType<string>(method!.Invoke(null, [parentSource, taskBinding, eventRefreshStatus, request]));
-    }
-
     private static MenuItem[] GetWorkspaceIconMenuItems(Button workspaceSelectButton)
     {
         var iconMenu = GetWorkspaceMenuItems(workspaceSelectButton).Single(menuItem => string.Equals(menuItem.Header as string, "Workspace icon", StringComparison.Ordinal));
@@ -14265,7 +13925,7 @@ public sealed partial class ZellijSampleHostTests
         }
     }
 
-    private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeConversationLifecycleSession, IOpenCodeBackgroundActivitySession, IOpenCodePromptSubmissionSession
+    private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeConversationLifecycleSession, IOpenCodeBackgroundActivitySession, IOpenCodePromptSubmissionSession, IOpenCodeRoutedPendingInteractionSession
     {
         public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities) { ChildTasks = ChildTaskLifecycles };
         public string SessionId { get; private set; } = sessionId;
@@ -14311,6 +13971,12 @@ public sealed partial class ZellijSampleHostTests
         public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 
         public OpenCodeQuestionRequest? PendingQuestion { get; set; }
+
+        public OpenCodeApprovalRequest? RoutedPendingApproval { get; set; }
+        public OpenCodeQuestionRequest? RoutedPendingQuestion => null;
+        public Task RespondToRoutedApprovalAsync(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task RespondToRoutedQuestionAsync(OpenCodeQuestionRequest request, OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task RejectRoutedQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public OpenCodeSessionCapabilities Capabilities { get; private set; } = capabilities ?? OpenCodeSessionCapabilities.Empty;
 

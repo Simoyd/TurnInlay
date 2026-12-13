@@ -221,18 +221,18 @@ public sealed class DebugHostManagedWslTests
             var window = CreateWindow(workspace.Path, storage.Path, service);
             window.WslDistro = string.Empty;
 
-            await window.RefreshManagedWslDistrosAsync();
+            await FindPicker(window).RefreshDistrosAsync();
 
-            Assert.Equal(new[] { "Ubuntu", "Ubuntu-24.04" }, window.WslDistroOptions);
+            Assert.Equal(new[] { "Ubuntu", "Ubuntu-24.04" }, FindPicker(window).DistroOptions);
             Assert.Equal("Ubuntu", window.WslDistro);
             Assert.Equal(1, service.DiscoveryCallCount);
             Assert.Equal(0, service.PickCallCount);
 
             window.WslDistro = "Ubuntu-Manual";
-            await window.RefreshManagedWslDistrosAsync();
+            await FindPicker(window).RefreshDistrosAsync();
 
             Assert.Equal("Ubuntu-Manual", window.WslDistro);
-            Assert.Equal(new[] { "Ubuntu", "Ubuntu-24.04" }, window.WslDistroOptions);
+            Assert.Equal(new[] { "Ubuntu", "Ubuntu-24.04" }, FindPicker(window).DistroOptions);
 
             window.Close();
             return true;
@@ -257,11 +257,11 @@ public sealed class DebugHostManagedWslTests
             window.WslDistro = "Ubuntu";
             window.LinuxWorkspacePath = "/home/user/old";
 
-            await window.BrowseManagedWslWorkspaceAsync();
+            await FindPicker(window).BrowseWorkspaceAsync();
 
             Assert.Equal("Ubuntu", window.WslDistro);
             Assert.Equal("/home/user/repo", window.LinuxWorkspacePath);
-            Assert.Contains("Ubuntu", window.WslDistroOptions);
+            Assert.Contains("Ubuntu", FindPicker(window).DistroOptions);
             Assert.Equal(1, service.PickCallCount);
             Assert.Equal(new[] { @"\\wsl.localhost\Ubuntu\home\user\old", @"\\wsl.localhost\Ubuntu\home\user" }, service.LastSuggestedUncPaths);
             Assert.Equal(1, service.ValidateDistroCallCount);
@@ -291,7 +291,7 @@ public sealed class DebugHostManagedWslTests
             window.WslDistro = "Ubuntu";
             window.LinuxWorkspacePath = @"C:\Users\operator\repo";
 
-            await window.BrowseManagedWslWorkspaceAsync();
+            await FindPicker(window).BrowseWorkspaceAsync();
 
             Assert.Equal(new[] { @"\\wsl.localhost\Ubuntu\home\operator" }, service.LastSuggestedUncPaths);
             Assert.Equal("/home/operator/repo", window.LinuxWorkspacePath);
@@ -319,7 +319,7 @@ public sealed class DebugHostManagedWslTests
             window.WslDistro = "Ubuntu";
             window.LinuxWorkspacePath = @"C:\Users\operator\repo";
 
-            await window.BrowseManagedWslWorkspaceAsync();
+            await FindPicker(window).BrowseWorkspaceAsync();
 
             Assert.Empty(service.LastSuggestedUncPaths);
             Assert.Equal(1, service.PickCallCount);
@@ -349,11 +349,11 @@ public sealed class DebugHostManagedWslTests
             window.WslDistro = "Ubuntu";
             window.LinuxWorkspacePath = "/home/user/old";
 
-            await window.BrowseManagedWslWorkspaceAsync();
+            await FindPicker(window).BrowseWorkspaceAsync();
 
             Assert.Equal("Ubuntu-24.04", window.WslDistro);
             Assert.Equal("/home/user/repo", window.LinuxWorkspacePath);
-            Assert.Contains("Ubuntu-24.04", window.WslDistroOptions);
+            Assert.Contains("Ubuntu-24.04", FindPicker(window).DistroOptions);
 
             window.Close();
             return true;
@@ -387,7 +387,7 @@ public sealed class DebugHostManagedWslTests
             window.WslDistro = "Ubuntu";
             window.LinuxWorkspacePath = "/home/user/old";
 
-            await window.BrowseManagedWslWorkspaceAsync();
+            await FindPicker(window).BrowseWorkspaceAsync();
 
             Assert.Equal("Ubuntu", window.WslDistro);
             Assert.Equal("/home/user/old", window.LinuxWorkspacePath);
@@ -412,7 +412,7 @@ public sealed class DebugHostManagedWslTests
             window.WslDistro = "Ubuntu";
             window.LinuxWorkspacePath = "/home/user/repo/";
 
-            await window.CheckManagedWslPathAsync();
+            await FindPicker(window).CheckPathAsync();
 
             Assert.Equal("/home/user/repo-real", window.LinuxWorkspacePath);
             Assert.Equal(1, service.ValidateDistroCallCount);
@@ -518,7 +518,7 @@ public sealed class DebugHostManagedWslTests
             window.WslDistro = "Ubuntu";
             window.LinuxWorkspacePath = "/home/user/old";
 
-            var browseTask = window.BrowseManagedWslWorkspaceAsync();
+            var browseTask = FindPicker(window).BrowseWorkspaceAsync();
             await service.PickStarted.Task;
             var navigationTask = window.NavigateForTestAsync("session-for-disabled-config");
             await window.NavigationResetStarted;
@@ -553,7 +553,7 @@ public sealed class DebugHostManagedWslTests
             window.WslDistro = "Ubuntu";
             window.LinuxWorkspacePath = "/home/user/old";
 
-            var browseTask = window.BrowseManagedWslWorkspaceAsync();
+            var browseTask = FindPicker(window).BrowseWorkspaceAsync();
             await service.PickStarted.Task;
             window.LinuxWorkspacePath = "/home/user/manual";
             service.CompletePick(ManagedWslWorkspacePickerFolderPickResult.Picked(@"\\wsl.localhost\Ubuntu\home\user\repo"));
@@ -583,14 +583,14 @@ public sealed class DebugHostManagedWslTests
             var window = CreateWindow(workspace.Path, storage.Path, service);
             window.WslDistro = string.Empty;
 
-            var refreshTask = window.RefreshManagedWslDistrosAsync();
+            var refreshTask = FindPicker(window).RefreshDistrosAsync();
             await service.DiscoveryStarted.Task;
             window.WslDistro = "Ubuntu-Manual";
             service.CompleteDiscovery();
             await refreshTask;
 
             Assert.Equal("Ubuntu-Manual", window.WslDistro);
-            Assert.Equal(new[] { "Ubuntu-24.04" }, window.WslDistroOptions);
+            Assert.Equal(new[] { "Ubuntu-24.04" }, FindPicker(window).DistroOptions);
 
             window.Close();
             return true;
@@ -805,6 +805,9 @@ public sealed class DebugHostManagedWslTests
 
     private sealed record FakeWslCommandCall(IReadOnlyList<string> Arguments, TimeSpan Timeout);
 
+    private static ManagedWslWorkspacePicker FindPicker(MainWindow window) =>
+        Assert.IsType<ManagedWslWorkspacePicker>(window.FindControl<ManagedWslWorkspacePicker>("ManagedWslWorkspacePicker"));
+
     private sealed class DelayedNavigationMainWindow : MainWindow
     {
         private readonly TaskCompletionSource _navigationResetStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -827,13 +830,13 @@ public sealed class DebugHostManagedWslTests
             _navigationResetCompletion.SetResult();
         }
 
-        protected override async Task ResetControlForNavigationAsync()
+        protected override async Task ResetControlAsync()
         {
             _navigationResetStarted.SetResult();
             await _navigationResetCompletion.Task;
         }
 
-        protected override Task StartControlForNavigationAsync()
+        protected override Task StartControlAsync()
         {
             return Task.CompletedTask;
         }

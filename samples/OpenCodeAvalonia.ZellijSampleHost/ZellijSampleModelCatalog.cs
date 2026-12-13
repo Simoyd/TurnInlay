@@ -9,7 +9,6 @@ internal enum ZellijSampleModelCatalogStatus
     Loaded,
     Empty,
     BuiltInSidecarStartupFailed,
-    ExternalRuntimeStartupFailed,
     Failed,
 }
 
@@ -65,9 +64,6 @@ internal sealed record ZellijSampleModelCatalog(
     public static ZellijSampleModelCatalog BuiltInSidecarStartupFailed(string errorMessage) =>
         new(ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed, Array.Empty<ZellijSampleModelCatalogProvider>(), null, errorMessage);
 
-    public static ZellijSampleModelCatalog ExternalRuntimeStartupFailed(string errorMessage) =>
-        new(ZellijSampleModelCatalogStatus.ExternalRuntimeStartupFailed, Array.Empty<ZellijSampleModelCatalogProvider>(), null, errorMessage);
-
     public OpenCodeModelSelection? ResolveStartupDefault(out bool usedFirstRowFallback)
     {
         usedFirstRowFallback = false;
@@ -108,7 +104,7 @@ internal sealed record ZellijSampleModelCatalog(
         return model.Variants.Contains(candidate.Variant, StringComparer.Ordinal);
     }
 
-    private static OpenCodeModelSelection? NormalizeSelection(OpenCodeModelSelection? selection)
+    internal static OpenCodeModelSelection? NormalizeSelection(OpenCodeModelSelection? selection)
     {
         return string.IsNullOrWhiteSpace(selection?.ProviderId) || string.IsNullOrWhiteSpace(selection.ModelId)
             ? null
@@ -132,27 +128,25 @@ internal sealed record ZellijSampleModelCatalogModel(
 internal static class ZellijSampleModelCatalogLoader
 {
     public static async Task<ZellijSampleModelCatalog> LoadAsync(
-        ZellijSampleWorkspaceReference workspace,
+        OpenCodeRuntimeConfiguration configuration,
         string? storageRoot,
-        string? privateSidecarStateRoot,
         Func<OpenCodeRuntimeConfiguration, string?, CancellationToken, Task<OpenCodeSessionCapabilities>>? capabilityLoader,
         CancellationToken cancellationToken)
     {
-        var configuration = CreateCatalogBootstrapConfiguration(workspace, privateSidecarStateRoot);
         try
         {
-            var capabilities = capabilityLoader is null
-                ? await LoadCapabilitiesFromRuntimeAsync(configuration, storageRoot, cancellationToken).ConfigureAwait(false)
-                : await capabilityLoader(configuration, storageRoot, cancellationToken).ConfigureAwait(false);
-            return ZellijSampleModelCatalog.FromCapabilities(capabilities);
+            if (capabilityLoader is not null)
+            {
+                var capabilities = await capabilityLoader(configuration, storageRoot, cancellationToken).ConfigureAwait(false);
+                return ZellijSampleModelCatalog.FromCapabilities(capabilities);
+            }
+
+            await using var session = new OpenCodeRuntimeSession(configuration, storageRoot, OpenCodePersistenceOptions.Disabled);
+            await session.InitializeAsync(cancellationToken).ConfigureAwait(false);
+            return ZellijSampleModelCatalog.FromCapabilities(await ReadStartupCatalogAsync(session, cancellationToken).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            if (configuration.ServerEndpoint is not null)
-            {
-                return ZellijSampleModelCatalog.ExternalRuntimeStartupFailed(CreateExternalRuntimeStartupFailureMessage(configuration, ex));
-            }
-
             if (IsBuiltInSidecarStartupFailure(ex))
             {
                 return ZellijSampleModelCatalog.BuiltInSidecarStartupFailed(CreateExceptionMessage(ex));
@@ -160,46 +154,6 @@ internal static class ZellijSampleModelCatalogLoader
 
             return ZellijSampleModelCatalog.Failed(CreateExceptionMessage(ex));
         }
-    }
-
-    private static string CreateExternalRuntimeStartupFailureMessage(OpenCodeRuntimeConfiguration configuration, Exception exception)
-    {
-        return string.Join(
-            " ",
-            "External OpenCode server catalog bootstrap failed.",
-            "Check the external OpenCode server endpoint/path, then try startup again.",
-            $"Runtime external endpoint URL: {configuration.ServerEndpoint}.",
-            $"Runtime external server path: {configuration.ServerWorkspacePath ?? "(none)"}.",
-            $"Message: {CreateExceptionMessage(exception)}");
-    }
-
-    private static OpenCodeRuntimeConfiguration CreateCatalogBootstrapConfiguration(
-        ZellijSampleWorkspaceReference workspace,
-        string? privateSidecarStateRoot) => new()
-    {
-        WorkspacePath = workspace.DisplayPath,
-        ServerEndpoint = workspace.ServerEndpoint,
-        ServerWorkspacePath = workspace.ServerEndpoint is null ? null : workspace.ServerPath,
-        AcquisitionKind = workspace.AcquisitionKind,
-        ExecutionTarget = workspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro
-            ? new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, workspace.Authority, workspace.ServerPath)
-            : null,
-        PrivateSidecarStateRoot = privateSidecarStateRoot,
-        ExistingSessionId = null,
-        CreateSessionOnStart = false,
-        RestoreLatestAutosaveOnStart = false,
-        PreferredModel = null,
-        PreferredAgent = null,
-    };
-
-    private static async Task<OpenCodeSessionCapabilities> LoadCapabilitiesFromRuntimeAsync(
-        OpenCodeRuntimeConfiguration configuration,
-        string? storageRoot,
-        CancellationToken cancellationToken)
-    {
-        await using var session = new OpenCodeRuntimeSession(configuration, storageRoot, OpenCodePersistenceOptions.Disabled);
-        await session.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        return await ReadStartupCatalogAsync(session, cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<OpenCodeSessionCapabilities> ReadStartupCatalogAsync(

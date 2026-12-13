@@ -10,7 +10,6 @@ internal enum ZellijSampleStartupFailureKind
     None,
     ConfigurationBlocked,
     RuntimeStartupFailed,
-    ExternalRuntimeStartupFailed,
 }
 
 internal enum ZellijSamplePaneOperationKind
@@ -78,7 +77,7 @@ public sealed class ZellijSamplePane
 
     internal bool PendingStartupReconfigure { get; set; }
 
-    public bool StartupFailed { get; set; }
+    public bool StartupFailed => StartupFailureKind != ZellijSampleStartupFailureKind.None;
 
     internal ZellijSampleStartupFailureKind StartupFailureKind { get; set; }
 
@@ -104,7 +103,7 @@ public sealed class ZellijSamplePane
 
     public bool ObservedActiveSessionInCurrentRun { get; set; }
 
-    public string? AppliedWorkspacePath { get; set; }
+    public string? AppliedWorkspacePath => AppliedWorkspace?.DisplayPath;
 
     public ZellijSampleWorkspaceReference? AppliedWorkspace { get; set; }
 
