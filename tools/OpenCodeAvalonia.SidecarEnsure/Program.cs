@@ -16,7 +16,7 @@ internal static class Program
 {
     private const string AuthoritativeSidecarWorkspacePath = "packages/cli";
     private const string DefaultDevVersion = "2.5.1-avalonia.dev";
-    private const string ExpectedForkSourceCommit = "2aec9871c224e2ea8f42d50ebc20e35c73847515";
+    private const string ExpectedForkSourceCommit = "205c5814acddbc52f4306474fec8fdf40e028870";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string AuthorityFilePrefix = "opencode-dev-sidecar.";
     private const string AuthorityFileSuffix = ".authority.json";
