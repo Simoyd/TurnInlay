@@ -36,7 +36,6 @@ public partial class OpenCodeControl
             return;
         }
 
-        EnsureTranscriptScrollViewer();
         var geometryChanged = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
         RecordTranscriptScrollDiagnosticEvent("layout-updated", geometryChanged);
         if (!_transcriptBottomLocked || _transcriptUserScrollActive)
@@ -64,7 +63,6 @@ public partial class OpenCodeControl
             return;
         }
 
-        EnsureTranscriptScrollViewer();
         var geometryChanged = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
         RecordTranscriptScrollDiagnosticEvent("size-changed", geometryChanged);
         if (_transcriptBottomLocked)
@@ -348,22 +346,6 @@ public partial class OpenCodeControl
             .FirstOrDefault(block => block.Classes.Contains("transcriptSelectableHitArea"));
     }
 
-    private void OnTranscriptDetailExpanderPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (sender is Expander expander)
-        {
-            BeginTranscriptDetailExpanderInteraction(expander);
-        }
-    }
-
-    private void OnTranscriptDetailExpanderKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (sender is Expander expander && e.Key is Key.Enter or Key.Space)
-        {
-            BeginTranscriptDetailExpanderInteraction(expander);
-        }
-    }
-
     private void OnToolDetailTogglePointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is Control control)
@@ -411,7 +393,7 @@ public partial class OpenCodeControl
         }
 
         Control control = button;
-        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, control);
+        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailInteraction, control);
         if (!isOperatorInteraction)
         {
             BeginTranscriptDetailInteraction(control);
@@ -436,7 +418,7 @@ public partial class OpenCodeControl
         }
 
         QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
-        _pendingTranscriptDetailExpanderInteraction = null;
+        _pendingTranscriptDetailInteraction = null;
     }
 
     private void OnToolDetailToggleClick(object? sender, RoutedEventArgs e)
@@ -447,7 +429,7 @@ public partial class OpenCodeControl
         }
 
         Control control = button;
-        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, control);
+        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailInteraction, control);
         if (!isOperatorInteraction)
         {
             BeginTranscriptDetailInteraction(control);
@@ -455,7 +437,7 @@ public partial class OpenCodeControl
 
         _viewModel.SetToolDetailExpansion(detail, !detail.IsExpanded);
         QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
-        _pendingTranscriptDetailExpanderInteraction = null;
+        _pendingTranscriptDetailInteraction = null;
     }
 
     private void OnDiagnosticsDisclosureOpenRequested(object? sender, RoutedEventArgs e)
@@ -471,32 +453,6 @@ public partial class OpenCodeControl
         if (sender is Control { DataContext: OpenCodeMessageViewItem message })
         {
             message.SetDiagnosticsDisclosureOpen(false);
-        }
-    }
-
-    private void OnTranscriptDetailExpanderExpansionChanged(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Expander expander)
-        {
-            return;
-        }
-
-        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, expander);
-        var toolDetail = expander.DataContext switch
-        {
-            OpenCodeToolDetailViewItem detail => detail,
-            OpenCodeTranscriptBlockViewItem { Tool: { } detail } => detail,
-            _ => null,
-        };
-        if (isOperatorInteraction && toolDetail is not null)
-        {
-            _viewModel.SetToolDetailExpansion(toolDetail, expander.IsExpanded);
-        }
-
-        if (isOperatorInteraction)
-        {
-            QueueTranscriptDetailAnchorRestore(expander, _transcriptDetailAnchorGeneration, 0);
-            _pendingTranscriptDetailExpanderInteraction = null;
         }
     }
 
@@ -547,11 +503,6 @@ public partial class OpenCodeControl
 
     }
 
-    private void EnsureTranscriptScrollViewer()
-    {
-        // The transcript owns an explicit named scroll host; keep this guard for older call sites.
-    }
-
     private void QueueTranscriptAutoFollow()
     {
         if (_transcriptPresentationLifetime is not { } lifetime
@@ -591,7 +542,6 @@ public partial class OpenCodeControl
             return;
         }
 
-        EnsureTranscriptScrollViewer();
         ScrollTranscriptToBottom();
         RecordTranscriptScrollDiagnosticEvent("follow-pass");
 
@@ -629,7 +579,6 @@ public partial class OpenCodeControl
 
     private void ScrollTranscriptToBottom()
     {
-        EnsureTranscriptScrollViewer();
         _transcriptProgrammaticScroll = true;
         try
         {
@@ -653,7 +602,6 @@ public partial class OpenCodeControl
 
     private void CaptureTranscriptViewportAnchor()
     {
-        EnsureTranscriptScrollViewer();
         CaptureTranscriptViewportAnchor(_transcriptScrollViewer);
     }
 
@@ -721,7 +669,6 @@ public partial class OpenCodeControl
             return;
         }
 
-        EnsureTranscriptScrollViewer();
         var scrollViewer = _transcriptScrollViewer;
         var anchor = _transcriptViewportAnchor.Value;
         var current = FindTranscriptAnchor(scrollViewer, anchor.MessageId);
@@ -832,7 +779,6 @@ public partial class OpenCodeControl
 
     private bool IsTranscriptPinnedToBottom()
     {
-        EnsureTranscriptScrollViewer();
         return IsTranscriptAtBottom(_transcriptScrollViewer);
     }
 
@@ -843,7 +789,6 @@ public partial class OpenCodeControl
             return;
         }
 
-        EnsureTranscriptScrollViewer();
         _transcriptUserScrollActive = true;
         _transcriptUserScrollPending = true;
         _transcriptUserScrollGeneration++;
@@ -867,14 +812,9 @@ public partial class OpenCodeControl
         _transcriptFollowGeneration++;
     }
 
-    private void BeginTranscriptDetailExpanderInteraction(Expander expander)
-    {
-        BeginTranscriptDetailInteraction(expander);
-    }
-
     private void BeginTranscriptDetailInteraction(Control control)
     {
-        _pendingTranscriptDetailExpanderInteraction = control;
+        _pendingTranscriptDetailInteraction = control;
         CaptureTranscriptDetailAnchor(control);
         PauseTranscriptAutoFollowForDetailInteraction();
         QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
@@ -882,7 +822,6 @@ public partial class OpenCodeControl
 
     private void CaptureTranscriptDetailAnchor(Control anchor)
     {
-        EnsureTranscriptScrollViewer();
         _transcriptDetailAnchorGeneration++;
         _pendingTranscriptDetailAnchor = null;
         _hasPendingTranscriptDetailAnchorPoint = false;
@@ -963,7 +902,6 @@ public partial class OpenCodeControl
 
     private void RestoreTranscriptDetailAnchor(Control anchor)
     {
-        EnsureTranscriptScrollViewer();
         var point = anchor.TranslatePoint(new Point(0, 0), _transcriptScrollViewer);
         var hasAnchorPoint = _hasPendingTranscriptDetailAnchorPoint && point is not null;
         if (!hasAnchorPoint
@@ -1041,7 +979,6 @@ public partial class OpenCodeControl
         _transcriptUserScrollPending = false;
         RecordTranscriptScrollDiagnosticEvent("user-scroll-end");
 
-        EnsureTranscriptScrollViewer();
         var bottom = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
         var bottomIntentTolerance = Math.Max(TranscriptBottomTolerance, _transcriptScrollViewer.Viewport.Height * 0.08);
         if (bottom - _transcriptScrollViewer.Offset.Y <= bottomIntentTolerance
@@ -1086,7 +1023,7 @@ public partial class OpenCodeControl
         _transcriptViewportAnchor = null;
         _transcriptAnchorRestoreQueued = false;
         _transcriptAnchorGeneration++;
-        _pendingTranscriptDetailExpanderInteraction = null;
+        _pendingTranscriptDetailInteraction = null;
         _pendingTranscriptDetailAnchor = null;
         _hasPendingTranscriptDetailAnchorPoint = false;
         _pendingTranscriptDetailAnchorY = 0;

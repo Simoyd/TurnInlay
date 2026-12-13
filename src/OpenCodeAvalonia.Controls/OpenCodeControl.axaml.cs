@@ -305,7 +305,7 @@ public partial class OpenCodeControl : UserControl
     private TranscriptViewportAnchor? _transcriptViewportAnchor;
     private bool _transcriptAnchorRestoreQueued;
     private long _transcriptAnchorGeneration;
-    private Control? _pendingTranscriptDetailExpanderInteraction;
+    private Control? _pendingTranscriptDetailInteraction;
     private Control? _pendingTranscriptDetailAnchor;
     private bool _hasPendingTranscriptDetailAnchorPoint;
     private double _pendingTranscriptDetailAnchorY;

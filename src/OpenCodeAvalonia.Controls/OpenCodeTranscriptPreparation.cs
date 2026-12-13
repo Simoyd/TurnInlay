@@ -18,13 +18,16 @@ internal sealed record OpenCodeTranscriptNode(
     IReadOnlyList<OpenCodeTranscriptNode> Children);
 
 internal sealed record OpenCodeTranscriptProjectionData(
-    OpenCodeTranscriptInput Input,
-    OpenCodeTranscriptDemand Demand,
     IReadOnlyList<OpenCodeMessage> Current,
     IReadOnlyList<OpenCodeTranscriptNode> Nodes,
-    IReadOnlyList<OpenCodeSessionBoundTask> Tasks,
-    IReadOnlySet<string> Owners,
-    IReadOnlyDictionary<string, OpenCodeMessage> Sources);
+    IReadOnlySet<string> Owners);
+
+internal sealed record OpenCodeCurrentTranscriptProjection(
+    IReadOnlyList<OpenCodeMessage> Rows,
+    OpenCodeMessageRenderOptions Options,
+    string? SuppressEmptyMessageId,
+    int StreamingIndex,
+    OpenCodeTranscriptNode? StreamingNode);
 
 // Immutable owner-bound text data, held by one preparation batch, not a cache of
 // mutable adapters. Binding and selection-island grouping are pure worker work.
@@ -35,30 +38,58 @@ internal sealed record OpenCodePreparedMarkdownData(OpenCodeMarkdownParseResult 
 // entry; this owner never consults a live session, binding, dispatcher or visual tree.
 internal static class OpenCodeTranscriptPreparation
 {
-    internal static OpenCodeTranscriptProjectionData Project(OpenCodeTranscriptInput input,
-        OpenCodeTranscriptDemand demand, OpenCodeFeatureToggles toggles, bool diagnostics,
+    // Both lanes need current topology and the live row. This is request-owned
+    // data only; neither lane waits for the other's details, parsing or commit.
+    internal static OpenCodeCurrentTranscriptProjection ProjectCurrent(OpenCodeTranscriptInput input,
+        IReadOnlyList<OpenCodeSessionBoundTask> tasks, OpenCodeFeatureToggles toggles, bool diagnostics,
         Func<OpenCodeMessage, OpenCodeMessageRenderOptions, bool, bool, OpenCodePreparedMessageDescription> describe)
     {
         var current = OpenCodeTranscriptProjection.ProjectTranscriptBaseline(input);
-        var selected = ProjectSelected(input);
-        var tasks = OpenCodeControl.NormalizeSessionBoundTasks(OpenCodeControl.ProjectSessionBoundTasks(input));
         var finals = OpenCodeTranscriptProjection.GetFinalOutputMessageIds(input);
         var options = OpenCodeMessageRenderOptions.Create(input.Capabilities, toggles, diagnostics, finals) with
         {
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(input, current,
                 toggles.ShowTaskProgress && input.Capabilities.SupportsTaskProgress, tasks),
         };
+        var suppress = OpenCodeControlViewModel.ResolveLiveEmptyAssistantNoticeSuppressionMessageId(current, input.State);
+        var streamingIndex = OpenCodeControlViewModel.ResolveLiveTranscriptMessageIndex(current, input.State, options);
+        OpenCodeTranscriptNode? streaming = null;
+        if (streamingIndex >= 0)
+        {
+            var row = current[streamingIndex];
+            var suppressEmpty = row.Id == suppress;
+            streaming = new(describe(row, options, suppressEmpty, true), options, suppressEmpty, true, false, false, []);
+        }
+        return new(current, options, suppress, streamingIndex, streaming);
+    }
+
+    internal static OpenCodeTranscriptProjectionData ProjectSettled(OpenCodeTranscriptInput input,
+        OpenCodeCurrentTranscriptProjection current, OpenCodeTranscriptDemand demand, IReadOnlyList<OpenCodeSessionBoundTask> tasks,
+        Func<OpenCodeMessage, OpenCodeMessageRenderOptions, bool, bool, OpenCodePreparedMessageDescription> describe)
+    {
+        var selectedProjection = input.Baseline is not null ? OpenCodeTranscriptProjection.ProjectSelectedTranscriptRows(input.SelectedRegion) : [];
+        IReadOnlyList<OpenCodeMessage> selected = [];
+        if (input.Baseline is { } baseline && input.SelectedRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete)
+        {
+            // Reuse the raw projection for owner reconciliation; the rendered
+            // body omits its current-summary duplicate and historical Retry.
+            var currentSummaryIds = baseline.CurrentRows.Where(row => row.Message.Metadata.IsSummaryMessage)
+                .Select(row => row.Message.Id).ToHashSet(StringComparer.Ordinal);
+            selected = selectedProjection.Where(message => !message.Metadata.IsSummaryMessage || !currentSummaryIds.Contains(message.Id))
+                .Select(message => message with { AvailableActions = message.AvailableActions & ~OpenCodeMessageActionAvailability.Retry }).ToArray();
+        }
+        var options = current.Options;
         var historicalOptions = options with
         {
             // A current and historical presentation of the same canonical tool is
             // not a duplicate tool owner. Historical todos never borrow live state.
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(input, selected, false, tasks),
         };
-        var suppress = OpenCodeControlViewModel.ResolveLiveEmptyAssistantNoticeSuppressionMessageId(current, input.State);
-        var streaming = OpenCodeControlViewModel.ResolveLiveTranscriptMessageId(current, input.State, options);
-        var nodes = current.Select(message => Node(message, options, historical: false)).ToArray();
-        return new(input, demand, current, nodes, tasks,
-            OpenCodeTranscriptProjection.GetProjectionPresentationOwnerIds(input, current), SourceInventory(input));
+        var nodes = current.Rows.Select((message, index) => index == current.StreamingIndex
+            ? current.StreamingNode!
+            : Node(message, options, historical: false)).ToArray();
+        return new(current.Rows, nodes,
+            OpenCodeTranscriptProjection.GetProjectionPresentationOwnerIds(input, current.Rows, selectedProjection));
 
         OpenCodeTranscriptNode Node(OpenCodeMessage source, OpenCodeMessageRenderOptions rowOptions, bool historical)
         {
@@ -79,24 +110,12 @@ internal static class OpenCodeTranscriptPreparation
                 selectedBody = expanded && summary.Descriptor == input.SelectedRegion.Descriptor;
                 if (selectedBody && input.SelectedRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete) children = selected;
             }
-            var isStreaming = !historical && source.Id == streaming;
-            var suppressEmpty = source.Id == suppress || historical && source.Metadata.IsSummaryMessage;
+            var isStreaming = !historical && source.Id == current.StreamingNode?.Description.Source.Id;
+            var suppressEmpty = source.Id == current.SuppressEmptyMessageId || historical && source.Metadata.IsSummaryMessage;
             var description = describe(source, rowOptions, suppressEmpty, isStreaming);
             return new(description, rowOptions, suppressEmpty, isStreaming, expanded, selectedBody,
                 children.Select(child => Node(child, selectedBody ? historicalOptions : rowOptions, historical || selectedBody)).ToArray());
         }
-    }
-
-    private static IReadOnlyList<OpenCodeMessage> ProjectSelected(OpenCodeTranscriptInput input)
-    {
-        if (input.Baseline is not { } baseline || input.SelectedRegion.Status != OpenCodeCompactionRegionBodyStatus.Complete) return [];
-        var selected = input.SelectedRegion;
-        var rows = selected.PrecedingSummaryRow is { } predecessor ? new[] { predecessor }.Concat(selected.Rows).ToArray() : selected.Rows;
-        var currentSummaryIds = baseline.CurrentRows.Where(row => row.Message.Metadata.IsSummaryMessage)
-            .Select(row => row.Message.Id).ToHashSet(StringComparer.Ordinal);
-        return OpenCodeTranscriptProjection.ProjectSemanticTranscriptRows(rows)
-            .Where(message => !message.Metadata.IsSummaryMessage || !currentSummaryIds.Contains(message.Id))
-            .Select(message => message with { AvailableActions = message.AvailableActions & ~OpenCodeMessageActionAvailability.Retry }).ToArray();
     }
 
     internal static IEnumerable<OpenCodeTranscriptNode> EnumerateNodes(IEnumerable<OpenCodeTranscriptNode> nodes)
@@ -110,10 +129,15 @@ internal static class OpenCodeTranscriptPreparation
 
     internal static IReadOnlyDictionary<string, OpenCodeMessage> SourceInventory(OpenCodeTranscriptInput input)
     {
-        return input.Messages.Concat(input.Baseline?.CurrentRows.Select(row => row.Message) ?? [])
-            .Concat(input.SelectedRegion.Rows.Select(row => row.Message))
-            .Concat(input.SelectedRegion.PrecedingSummaryRow is { } preceding ? [preceding.Message] : [])
-            .Where(message => !input.RetiredOwnerIds.Contains(message.Id))
-            .GroupBy(message => message.Id, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Last(), StringComparer.Ordinal);
+        var sources = new Dictionary<string, OpenCodeMessage>(StringComparer.Ordinal);
+        foreach (var message in input.Messages.Concat(input.Baseline?.CurrentRows.Select(row => row.Message) ?? [])
+                     .Concat(input.SelectedRegion.Rows.Select(row => row.Message)))
+        {
+            if (!input.RetiredOwnerIds.Contains(message.Id))
+                sources[message.Id] = message;
+        }
+        if (input.SelectedRegion.PrecedingSummaryRow is { Message: var preceding } && !input.RetiredOwnerIds.Contains(preceding.Id))
+            sources[preceding.Id] = preceding;
+        return sources;
     }
 }

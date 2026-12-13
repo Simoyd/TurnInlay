@@ -320,7 +320,7 @@ public sealed partial class OpenCodeControlTests
                 session.Messages = [CreateTestMessage("drain-source", OpenCodeMessageRole.Assistant,
                     [new OpenCodeTextMessagePart(markdown, OpenCodeTextFormat.Markdown)])];
                 viewModel.SyncFromSession(session, OpenCodeControlSyncScope.Transcript, true, lifetime,
-                    [], OpenCodeFeatureToggles.Default, false, true, true, false, null);
+                    session.CaptureTranscriptInput(), [], OpenCodeFeatureToggles.Default, false, true, true, false, null);
             }
             try
             {

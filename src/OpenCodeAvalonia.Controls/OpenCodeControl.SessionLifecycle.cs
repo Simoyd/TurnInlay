@@ -147,7 +147,7 @@ public partial class OpenCodeControl
         _viewModel.CloseApprovalsManager();
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
-        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, true, null, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, true, null, EmptySessionInstance.CaptureTranscriptInput(), [], EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
         ReleaseRetiredTranscriptContainers();
         _presentedConversationId = null;
         UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
@@ -229,6 +229,7 @@ public partial class OpenCodeControl
         var scope = MapSyncScope(e.Kind);
         if (scope == OpenCodeControlSyncScope.ToolActivity
             && sender is IOpenCodeSession changedSession
+            && changedSession is not OpenCodeRuntimeSession
             && IsNoOpToolActivityPresentationChange(changedSession))
         {
             scope = OpenCodeControlSyncScope.None;
@@ -264,7 +265,6 @@ public partial class OpenCodeControl
             return;
         }
 
-        EnsureTranscriptScrollViewer();
         if (_transcriptPresentationPendingScope == OpenCodeControlSyncScope.None)
         {
             _transcriptFollowQueued = false;
@@ -895,35 +895,33 @@ public partial class OpenCodeControl
                 : null;
 
         var activeSession = _activeSession;
+        var prepareTranscript = synchronizeTranscriptPresentation && RequiresTranscriptPresentationSync(scope);
+        var publishTaskFacts = (scope & (OpenCodeControlSyncScope.Transcript | OpenCodeControlSyncScope.ToolActivity | OpenCodeControlSyncScope.Capabilities)) != 0;
+        var input = prepareTranscript || publishTaskFacts
+            ? (activeSession ?? EmptySessionInstance).CaptureTranscriptInput()
+            : null;
         if (activeSession is null)
         {
-            _viewModel.SyncFromSession(EmptySessionInstance, scope, synchronizeTranscriptPresentation, presentationLifetime, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+            _viewModel.SyncFromSession(EmptySessionInstance, scope, synchronizeTranscriptPresentation, presentationLifetime, input, [], EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
             UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
             PublishPendingInteractionStateIfChanged(null, null, force: false);
             PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), scope.HasFlag(OpenCodeControlSyncScope.Capabilities));
-            PublishSessionBoundTasksIfChanged(Array.Empty<OpenCodeSessionBoundTask>(), force: true);
+            PublishSessionBoundTasksIfChanged([], force: true);
             PublishChildTaskLifecyclesIfChanged(Array.Empty<OpenCodeChildTaskLifecycle>(), force: true);
             ApplyPropertyState();
-            return synchronizeTranscriptPresentation && RequiresTranscriptPresentationSync(scope);
+            return prepareTranscript;
         }
 
-        IReadOnlyList<OpenCodeChildTaskLifecycle>? childTaskLifecycles = null;
-        IReadOnlyList<OpenCodeSessionBoundTask>? normalizedSessionBoundTasks = null;
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
-        {
-            childTaskLifecycles = activeSession is IOpenCodeChildTaskLifecycleSession lifecycleSession
-                ? lifecycleSession.ChildTaskLifecycles
-                : Array.Empty<OpenCodeChildTaskLifecycle>();
-            normalizedSessionBoundTasks = NormalizeSessionBoundTasks(ProjectSessionBoundTasks(activeSession, childTaskLifecycles));
-        }
-
+        // Presentation and host observers use the same captured task facts, even
+        // when the pane is hidden or transcript rendering has been deferred.
+        var sessionBoundTasks = input is not null ? ProjectSessionBoundTasks(input) : [];
         _viewModel.FocusedTranscriptMessageId = focusedSelectedMessageId;
-        _viewModel.SyncFromSession(activeSession, scope, synchronizeTranscriptPresentation, presentationLifetime, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
-        if (synchronizeTranscriptPresentation && scope.HasFlag(OpenCodeControlSyncScope.Transcript)
-            && !string.Equals(_presentedConversationId, activeSession.SessionId, StringComparison.Ordinal))
+        _viewModel.SyncFromSession(activeSession, scope, synchronizeTranscriptPresentation, presentationLifetime, input, sessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        if (synchronizeTranscriptPresentation && scope.HasFlag(OpenCodeControlSyncScope.Transcript) && input is not null
+            && !string.Equals(_presentedConversationId, input.SessionId, StringComparison.Ordinal))
         {
             ReleaseRetiredTranscriptContainers();
-            _presentedConversationId = activeSession.SessionId;
+            _presentedConversationId = input.SessionId;
         }
         if (synchronizeTranscriptPresentation)
         {
@@ -940,8 +938,11 @@ public partial class OpenCodeControl
             RestoreCompactionFocus(compactionFocusRequest);
             ReleaseRetiredTranscriptContainers();
         }
-        _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);
-        UpdateRecordedUserMessageState(activeSession.Messages);
+        // Native tool activity changes also request transcript sync.
+        // Only host sessions need a baseline for suppressing tool-only repeats.
+        if (activeSession is not OpenCodeRuntimeSession)
+            _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);
+        UpdateRecordedUserMessageState(input?.Messages ?? activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
             || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
             || scope.HasFlag(OpenCodeControlSyncScope.State)
@@ -953,15 +954,15 @@ public partial class OpenCodeControl
         }
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
         {
-            PublishChildSessionsIfChanged(activeSession.Capabilities.ChildSessions, force: false);
+            PublishChildSessionsIfChanged(input!.Capabilities.ChildSessions, force: false);
         }
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        if (publishTaskFacts)
         {
             // Lifecycle observers must see the same normalized task snapshot, including
             // resumed invocations that intentionally do not publish fresh task events.
-            PublishNormalizedSessionBoundTasksIfChanged(normalizedSessionBoundTasks ?? Array.Empty<OpenCodeSessionBoundTask>(), force: false);
-            PublishChildTaskLifecyclesIfChanged(childTaskLifecycles ?? Array.Empty<OpenCodeChildTaskLifecycle>(), force: false);
+            PublishSessionBoundTasksIfChanged(sessionBoundTasks, force: false);
+            PublishChildTaskLifecyclesIfChanged(input!.ChildTasks, force: false);
         }
 
         ApplyPropertyState();
@@ -1056,7 +1057,7 @@ public partial class OpenCodeControl
             }
         }
 
-        return synchronizeTranscriptPresentation && RequiresTranscriptPresentationSync(scope);
+        return prepareTranscript;
     }
 
     private ToolFocusRestoreRequest? GetFocusedToolRestoreRequest()
@@ -1667,20 +1668,14 @@ public partial class OpenCodeControl
 
     private void PublishSessionBoundTasksIfChanged(IReadOnlyList<OpenCodeSessionBoundTask> tasks, bool force)
     {
-        PublishNormalizedSessionBoundTasksIfChanged(NormalizeSessionBoundTasks(tasks), force);
-    }
-
-    private void PublishNormalizedSessionBoundTasksIfChanged(IReadOnlyList<OpenCodeSessionBoundTask> normalizedTasks, bool force)
-    {
-        var normalized = normalizedTasks.ToArray();
-        if (!force && SessionBoundTaskListsEqual(_lastPublishedSessionBoundTasks, normalized))
+        if (!force && SessionBoundTaskListsEqual(_lastPublishedSessionBoundTasks, tasks))
         {
             return;
         }
 
-        _lastPublishedSessionBoundTasks = Array.AsReadOnly(normalized);
+        _lastPublishedSessionBoundTasks = tasks;
 
-        foreach (var task in normalized)
+        foreach (var task in tasks)
         {
             var key = task.TaskKey;
             if (task.CanPublishTaskEvents && task.Status == OpenCodeToolStatus.Running && _startedSessionBoundTaskKeys.Add(key))
@@ -1693,23 +1688,6 @@ public partial class OpenCodeControl
             }
         }
     }
-
-    internal static IReadOnlyList<OpenCodeSessionBoundTask> NormalizeSessionBoundTasks(IReadOnlyList<OpenCodeSessionBoundTask> tasks)
-    {
-        return tasks
-            .Where(static task => IsValidSessionBoundTask(task)
-                && task.Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt)
-            .GroupBy(static task => task.TaskKey)
-            .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
-            .Select(static group => group.Last())
-            .OrderBy(static task => task.Timestamp)
-            .ToArray();
-    }
-
-    private static IReadOnlyList<OpenCodeSessionBoundTask> ProjectSessionBoundTasks(
-        IOpenCodeSession session,
-        IReadOnlyList<OpenCodeChildTaskLifecycle> childTaskLifecycles)
-        => ProjectSessionBoundTasks(session.CaptureTranscriptInput() with { ChildTasks = childTaskLifecycles });
 
     internal static IReadOnlyList<OpenCodeSessionBoundTask> ProjectSessionBoundTasks(OpenCodeTranscriptInput input)
     {
@@ -1729,16 +1707,15 @@ public partial class OpenCodeControl
             }
         }
 
-        return projected
-            .OrderBy(task => GetSessionBoundTaskSourceOrder(task, toolParts.SourceOrder))
-            .ToArray();
-    }
-
-    private static int GetSessionBoundTaskSourceOrder(OpenCodeSessionBoundTask task, IReadOnlyDictionary<OpenCodeToolKey, int> toolPartOrderByKey)
-    {
-        return toolPartOrderByKey.TryGetValue(new OpenCodeToolKey(task.SourceMessageId, task.ToolCallId), out var order)
-            ? order
-            : int.MaxValue;
+        return Array.AsReadOnly(projected
+            .OrderBy(task => toolParts.SourceOrder.GetValueOrDefault(new OpenCodeToolKey(task.SourceMessageId, task.ToolCallId), int.MaxValue))
+            .Where(static task => IsValidSessionBoundTask(task)
+                && task.Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt)
+            .GroupBy(static task => task.TaskKey)
+            .Where(static group => group.Select(task => task.ChildSession.SessionId).Distinct(StringComparer.Ordinal).Count() == 1)
+            .Select(static group => group.Last())
+            .OrderBy(static task => task.Timestamp)
+            .ToArray());
     }
 
     private static bool TryCreateSessionBoundTask(
@@ -1795,8 +1772,6 @@ public partial class OpenCodeControl
             OriginBackground = lifecycle.OriginBackground,
             VerifiedDescription = lifecycle.VerifiedDescription,
             InputClassification = eligibility.InputClassification,
-            ChildTurnMessageId = lifecycle.ChildTurnMessageId,
-            InvocationActivityAuthorized = lifecycle.InvocationActivityAuthorized,
             IsCompacted = lifecycle.IsCompacted,
         };
         return true;

@@ -33,15 +33,6 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
 
     private IReadOnlyDictionary<OpenCodeToolKey, string> FingerprintsByToolKey { get; }
 
-    public static OpenCodeTranscriptToolReplacementContext Create(
-        IOpenCodeSession session,
-        IReadOnlyList<OpenCodeMessage> projectedMessages,
-        bool canShowTaskProgress,
-        IReadOnlyList<OpenCodeSessionBoundTask> canonicalTasks)
-    {
-        return Create(session.CaptureTranscriptInput(), projectedMessages, canShowTaskProgress, canonicalTasks);
-    }
-
     internal static OpenCodeTranscriptToolReplacementContext Create(
         OpenCodeTranscriptInput input,
         IReadOnlyList<OpenCodeMessage> projectedMessages,

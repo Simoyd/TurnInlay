@@ -974,6 +974,73 @@ public sealed partial class OpenCodeControlTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ToolActivitySyncUsesOneCaptureForTaskObservationAndPresentation(bool visible)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady("parent-1");
+            var control = new OpenCodeControl { Session = session };
+            await using var mounted = MountControlForPresentation(control, session);
+            await WaitForTranscriptAsync(control);
+            control.IsVisible = visible;
+            await WaitForLayoutAsync(4);
+
+            var child = new OpenCodeSessionReference("child-1", session.SessionId, "Child", null, "general", null, "msg-task", "tool-1");
+            var message = CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Work", "input", null, null);
+            var lifecycle = CreateExactTaskLifecycle(child, session.SessionId, message.Id, "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+            var captures = 0;
+            var started = new List<OpenCodeSessionBoundTask>();
+            control.TaskStarted += (_, args) => started.Add(args.Task);
+            session.OnCaptureTranscriptInput = first =>
+            {
+                // A separate recapture or a live getter can see a different generation.
+                if (++captures != 1)
+                    return first;
+                return first with
+                {
+                    Messages = [message],
+                    Baseline = new OpenCodeTranscriptBaseline([])
+                    {
+                        CurrentRows = [new(message.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, message)],
+                    },
+                    ChildTasks = [lifecycle],
+                };
+            };
+            session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await WaitForLayoutAsync(4);
+            Assert.Equal(0, captures); // An unchanged host tool-only event is still suppressed.
+
+            session.SetToolActivitiesForTest([new("tool-1", "task", OpenCodeToolStatus.Running, "Work", null, message.CreatedAt) { SourceMessageId = message.Id }]);
+            session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+            await WaitForLayoutAsync(4);
+            if (visible)
+                await WaitForTranscriptAsync(control);
+
+            Assert.Equal(1, captures);
+            Assert.Same(lifecycle, Assert.Single(control.ChildTaskLifecycles));
+            var task = Assert.Single(control.SessionBoundTasks);
+            Assert.Equal(child.SessionId, task.ChildSession.SessionId);
+            Assert.Equal(task, Assert.Single(started));
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.Equal(child.SessionId, Assert.Single(viewModel.ActiveToolActivityChips).ChildSession?.SessionId);
+            if (visible)
+            {
+                var tool = Assert.Single(Assert.Single(viewModel.Messages).ToolSegments);
+                Assert.True(tool.CanOpenChildSession);
+                Assert.Equal(child.SessionId, tool.ChildSessionNavigationTarget!.SessionId);
+            }
+            else
+            {
+                Assert.Empty(ReadViewModelMessages(control));
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task DuplicateParentTaskToolIdentityFailsClosed()
     {

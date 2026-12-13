@@ -7,7 +7,9 @@ namespace OpenCodeAvalonia.Controls;
 
 internal sealed partial class OpenCodeControlViewModel
 {
-    private sealed record PreparationRequest(IOpenCodeSession Session, OpenCodeTranscriptInput Input,
+    private sealed record PreparationRequest(OpenCodeTranscriptInput Input,
+        IReadOnlyList<OpenCodeSessionBoundTask> Tasks, IReadOnlyDictionary<string, OpenCodeMessage> Sources,
+        Lazy<OpenCodeCurrentTranscriptProjection> Current,
         OpenCodeControlPresentationLifetime Lifetime, OpenCodeTranscriptDemand Demand,
         OpenCodeFeatureToggles Toggles, bool Diagnostics, long Generation, long DataEpoch, OpenCodeControlSyncScope Scope);
 
@@ -42,12 +44,12 @@ internal sealed partial class OpenCodeControlViewModel
         TranscriptPreparationStateChanged?.Invoke(value);
     }
 
-    // UI thread required. Capture facts and local intent; no projection, parse or
-    // bindable-child construction is allowed on this entry path.
-    private void RequestTranscriptPreparation(IOpenCodeSession session, OpenCodeFeatureToggles toggles, bool diagnostics, OpenCodeControlSyncScope scope)
+    // UI thread required. Reconcile source membership and capture local intent;
+    // semantic row projection, parsing and bindable children belong to the lanes.
+    private void RequestTranscriptPreparation(IOpenCodeSession session, OpenCodeTranscriptInput input,
+        IReadOnlyList<OpenCodeSessionBoundTask> tasks, OpenCodeFeatureToggles toggles, bool diagnostics, OpenCodeControlSyncScope scope)
     {
         if (_streamingMarkdownPresentationLifetime is not { } lifetime || !ReferenceEquals(lifetime.Session, session)) return;
-        var input = session.CaptureTranscriptInput();
         if (_latestPreparationRequest is { } old && (old.Input.SessionId != input.SessionId
             || old.Input.Capabilities != input.Capabilities || old.Toggles != toggles
             || old.Diagnostics != diagnostics || !ReferenceEquals(old.Lifetime, lifetime)))
@@ -63,7 +65,8 @@ internal sealed partial class OpenCodeControlViewModel
                 Messages.Clear(); _messagesById.Clear(); _mountedNodes.Clear();
             }
         }
-        RevokeRemovedTranscriptSources(input);
+        var inventory = OpenCodeTranscriptPreparation.SourceInventory(input);
+        RevokeRemovedTranscriptSources(input, inventory);
         _latestTranscriptInput = input;
         var expansion = _detailExpansionOverrides.ToDictionary(pair => pair.Key, pair => pair.Value.IsExpanded, StringComparer.Ordinal);
         foreach (var detail in Messages.SelectMany(EnumerateExpandableTranscriptDetails))
@@ -77,7 +80,11 @@ internal sealed partial class OpenCodeControlViewModel
         var demand = new OpenCodeTranscriptDemand(expansion, selectedMarker, FocusedTranscriptMessageId, mounted);
         long dataEpoch;
         lock (_renderDataGate) dataEpoch = _renderDataEpoch;
-        var request = new PreparationRequest(session, input, lifetime, demand, toggles, diagnostics, _preparationGeneration, dataEpoch, scope);
+        // Start projection only if either lane consumes the request, not for
+        // superseded pending inputs. This shares data, not a lane's completion.
+        var current = new Lazy<OpenCodeCurrentTranscriptProjection>(() => OpenCodeTranscriptPreparation.ProjectCurrent(input, tasks, toggles, diagnostics,
+            (message, options, suppress, streaming) => DescribeMessage(message, options, suppress, streaming, dataEpoch)));
+        var request = new PreparationRequest(input, tasks, inventory, current, lifetime, demand, toggles, diagnostics, _preparationGeneration, dataEpoch, scope);
         _latestPreparationRequest = request;
         QueuePreparation(request, live: false);
         QueuePreparation(request, live: true);
@@ -86,9 +93,8 @@ internal sealed partial class OpenCodeControlViewModel
         StartLivePreparationIfNeeded();
     }
 
-    private void RevokeRemovedTranscriptSources(OpenCodeTranscriptInput input)
+    private void RevokeRemovedTranscriptSources(OpenCodeTranscriptInput input, IReadOnlyDictionary<string, OpenCodeMessage> inventory)
     {
-        var inventory = OpenCodeTranscriptPreparation.SourceInventory(input);
         // Capture owns sources before projection, parsing or mounting starts. A
         // removed cold source must retire its parser/cache even if it never reached
         // the published owner inventory. Descriptor rows have synthetic cache keys.
@@ -252,7 +258,9 @@ internal sealed partial class OpenCodeControlViewModel
         Task<OpenCodeTranscriptProjectionData> ProjectAsync(PreparationRequest captured) => Task.Run(() =>
         {
             token.ThrowIfCancellationRequested();
-            var projection = OpenCodeTranscriptPreparation.Project(captured.Input, captured.Demand, captured.Toggles, captured.Diagnostics,
+            var current = captured.Current.Value;
+            token.ThrowIfCancellationRequested();
+            var projection = OpenCodeTranscriptPreparation.ProjectSettled(captured.Input, current, captured.Demand, captured.Tasks,
                 (message, options, suppress, streaming) => DescribeMessage(message, options, suppress, streaming, captured.DataEpoch));
             token.ThrowIfCancellationRequested();
             return projection;
@@ -380,19 +388,19 @@ internal sealed partial class OpenCodeControlViewModel
         {
             var mountedIds = OpenCodeTranscriptPreparation.EnumerateNodes(projection.Nodes).Select(node => node.Description.Source.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var id in _mountedNodes.Keys.Where(id => !mountedIds.Contains(id)).ToArray()) _mountedNodes.Remove(id);
-            SyncToolChildSessionNavigationTargets(projection.Tasks, request.Toggles.ShowChildSessions);
+            SyncToolChildSessionNavigationTargets(request.Tasks, request.Toggles.ShowChildSessions);
             SyncMessageRuntimeSourceActions(_latestTranscriptInput!.Capabilities);
             SyncInlineThinkingIndicator(transcriptSynced: true);
-            _contextTokenCount = ExtractLatestContextTokenCount(projection.Input.Messages);
+            _contextTokenCount = ExtractLatestContextTokenCount(request.Input.Messages);
             RefreshContextSizeText();
-            _lastProjectionDiagnostics = BuildProjectionDiagnostics(projection.Input.Messages, projection.Current,
+            _lastProjectionDiagnostics = BuildProjectionDiagnostics(request.Input.Messages, projection.Current,
                 projection.Nodes.FirstOrDefault()?.Options ?? default, new());
             UpdateRenderApplyDiagnostics(projection.Nodes.Count, new(changed, changed, projection.Nodes.Count - changed),
                 beforeTailId, beforeTailFingerprint, watch.Elapsed.TotalMilliseconds);
         }).ConfigureAwait(false);
         void ExposeDetails()
         {
-            if (!IsCurrentPreparation(request) || !SameTranscriptTopology(projection.Input, _latestTranscriptInput!)) throw new OperationCanceledException();
+            if (!IsCurrentPreparation(request) || !SameTranscriptTopology(request.Input, _latestTranscriptInput!)) throw new OperationCanceledException();
             var inventory = _latestSourceInventory;
             if (OpenCodeTranscriptPreparation.EnumerateNodes(projection.Nodes).Where(node => !node.Streaming)
                 .Any(node => !SourceIsAvailable(node.Description.Source, _latestTranscriptInput!, inventory, checkText: true)))
@@ -415,7 +423,7 @@ internal sealed partial class OpenCodeControlViewModel
             await dispatcher.InvokeAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-                if (!IsCurrentPreparation(request) || !SameTranscriptTopology(projection.Input, _latestTranscriptInput!)) throw new OperationCanceledException();
+                if (!IsCurrentPreparation(request) || !SameTranscriptTopology(request.Input, _latestTranscriptInput!)) throw new OperationCanceledException();
                 action();
             }, DispatcherPriority.Background);
         }
@@ -482,8 +490,8 @@ internal sealed partial class OpenCodeControlViewModel
                     if (node.SelectedBody)
                     {
                         var newDemand = previousNode?.SelectedBody != true || !ReferenceEquals(previousSummary, summary);
-                        summary.SetRecallState(projection.Input.SelectedRegion, preparing: newDemand && projection.Input.SelectedRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete);
-                        if (projection.Input.SelectedRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete)
+                        summary.SetRecallState(request.Input.SelectedRegion, preparing: newDemand && request.Input.SelectedRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete);
+                        if (request.Input.SelectedRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete)
                         {
                             children = ReferenceEquals(previousSummary, summary) ? summary.Messages as ObservableCollection<OpenCodeMessageViewItem> : null;
                             summary.SetStagedMessages(children ??= new());
@@ -519,9 +527,13 @@ internal sealed partial class OpenCodeControlViewModel
 
     private void RefreshTranscriptDemand()
     {
-        if (_latestPreparationRequest is not { } request) return;
+        if (_latestPreparationRequest is not { Lifetime.Session: { } session } request) return;
         CancelTranscriptPreparation(clearPending: true);
-        RequestTranscriptPreparation(request.Session, request.Toggles, request.Diagnostics, OpenCodeControlSyncScope.Transcript);
+        // Local disclosure demand can follow a synchronous history-selection
+        // transition, before the queued session notification is applied.
+        var input = session.CaptureTranscriptInput();
+        RequestTranscriptPreparation(session, input, OpenCodeControl.ProjectSessionBoundTasks(input),
+            request.Toggles, request.Diagnostics, OpenCodeControlSyncScope.Transcript);
     }
 
     private void CancelTranscriptPreparation(bool clearPending)
@@ -597,28 +609,24 @@ internal sealed partial class OpenCodeControlViewModel
     {
         try
         {
-            // A replaceable progressive scope shares projection, descriptions, caches
-            // and renderer with settled work, but never waits behind a cold detail body.
-            var projection = await Task.Run(() => OpenCodeTranscriptPreparation.Project(request.Input, request.Demand,
-                request.Toggles, request.Diagnostics,
-                (message, options, suppress, streaming) => DescribeMessage(message, options, suppress, streaming, request.DataEpoch))).ConfigureAwait(false);
+            // Only current topology and the live row are needed here. Cold
+            // descriptions and selected history stay in the settled lane.
+            var current = await Task.Run(() => request.Current.Value).ConfigureAwait(false);
+            var visible = current.Rows.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
             await request.Lifetime.Dispatcher.InvokeAsync(() =>
             {
                 if (!IsCurrentPreparation(request) || !ReferenceEquals(request, _latestPreparationRequest)) return;
-                var visible = projection.Nodes.Select(candidate => candidate.Description.Source.Id).ToHashSet(StringComparer.Ordinal);
                 foreach (var retired in Messages.Where(message => !visible.Contains(message.Id)).ToArray())
                 { Messages.Remove(retired); _messagesById.Remove(retired.Id); }
             }, DispatcherPriority.Background);
-            var node = projection.Nodes.LastOrDefault(candidate => candidate.Streaming);
-            if (node is null) return;
+            if (current.StreamingNode is not { } node) return;
             var results = new Dictionary<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult>();
             var admitted = await request.Lifetime.Dispatcher.InvokeAsync(() =>
             {
                 if (!IsCurrentPreparation(request) || !ReferenceEquals(request, _latestPreparationRequest)
                     || !SourceIsAvailable(node.Description.Source, _latestTranscriptInput!, _latestSourceInventory, checkText: true)) return false;
-                var inventory = projection.Sources;
                 var source = node.Description.Source.Parts.FirstOrDefault() is OpenCodeRetrySegmentMessagePart retry ? retry.Source : node.Description.Source;
-                if (inventory.TryGetValue(source.Id, out var canonical)) _acceptedMarkdownSources[source.Id] = canonical;
+                if (request.Sources.TryGetValue(source.Id, out var canonical)) _acceptedMarkdownSources[source.Id] = canonical;
                 long admissionEpoch;
                 lock (_renderDataGate) admissionEpoch = _renderDataEpoch;
                 foreach (var markdown in node.Description.Markdown)
@@ -636,11 +644,11 @@ internal sealed partial class OpenCodeControlViewModel
             await request.Lifetime.Dispatcher.InvokeAsync(() =>
             {
                 if (!IsCurrentPreparation(request) || !ReferenceEquals(request, _latestPreparationRequest) || IsTranscriptPreparing) return;
-                var index = projection.Nodes.ToList().IndexOf(node);
+                var index = current.StreamingIndex;
                 // Stable topology is reconciled by the settled scope. The progressive
                 // scope can update its mounted tail or append only at its correct slot.
                 if (index > Messages.Count) return;
-                if (projection.Nodes.Take(index).Where((candidate, position) => position >= Messages.Count || Messages[position].Id != candidate.Description.Source.Id).Any()) return;
+                if (current.Rows.Take(index).Where((candidate, position) => position >= Messages.Count || Messages[position].Id != candidate.Id).Any()) return;
                 var item = GetMessage(node.Description.Source.Id) ?? new(node.Description.Source.Id);
                 if (!item.HasRenderState || item.RenderFingerprint != node.Description.Fingerprint)
                     item.Apply(OpenCodeMessageRenderState.Create(node.Description.Source, node.Options, node.Description.Fingerprint,
@@ -655,7 +663,7 @@ internal sealed partial class OpenCodeControlViewModel
                     if (previousIndex >= 0) Messages.Move(previousIndex, index);
                     else Messages.Insert(index, item);
                 }
-                SyncToolChildSessionNavigationTargets(projection.Tasks, request.Toggles.ShowChildSessions);
+                SyncToolChildSessionNavigationTargets(request.Tasks, request.Toggles.ShowChildSessions);
                 SyncMessageRuntimeSourceActions(_latestTranscriptInput!.Capabilities);
                 SyncInlineThinkingIndicator();
                 PruneAcceptedMarkdownDemand();

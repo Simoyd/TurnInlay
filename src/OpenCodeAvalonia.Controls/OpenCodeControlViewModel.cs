@@ -241,10 +241,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private long? _contextTokenCount;
     private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
     private string _contextSizeText = "--";
-    private bool _showDiagnostics;
-    private bool _showReasoning;
-    private bool _showCompactionMarkers;
-    private bool _showMessageActions;
     private bool _isThinking;
     private bool _isStarting;
     private string _thinkingIndicatorText = "Thinking";
@@ -258,8 +254,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public ObservableCollection<OpenCodeMessageViewItem> Messages { get; } = new();
-
-    public ObservableCollection<OpenCodeToolActivity> ToolActivities { get; } = new();
 
     public ObservableCollection<OpenCodeToolActivityChipViewItem> ActiveToolActivityChips { get; } = new();
 
@@ -276,8 +270,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeSessionReference> ChildSessions { get; } = new();
 
     public ObservableCollection<OpenCodeRuntimeActionOption> RuntimeActions { get; } = new();
-
-    public ObservableCollection<OpenCodeTodoItemViewItem> TodoItems { get; } = new();
 
     public ObservableCollection<OpenCodeTodoItemViewItem> TaskProgressRows { get; } = new();
 
@@ -704,30 +696,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     internal OpenCodeControlRenderApplyDiagnostic? LastRenderApplyDiagnostics => _lastRenderApplyDiagnostics;
 
-    public bool ShowDiagnostics
-    {
-        get => _showDiagnostics;
-        private set => SetField(ref _showDiagnostics, value);
-    }
-
-    public bool ShowReasoning
-    {
-        get => _showReasoning;
-        private set => SetField(ref _showReasoning, value);
-    }
-
-    public bool ShowCompactionMarkers
-    {
-        get => _showCompactionMarkers;
-        private set => SetField(ref _showCompactionMarkers, value);
-    }
-
-    public bool ShowMessageActions
-    {
-        get => _showMessageActions;
-        private set => SetField(ref _showMessageActions, value);
-    }
-
     public bool IsThinking
     {
         get => _isThinking;
@@ -785,6 +753,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         OpenCodeControlSyncScope scope,
         bool synchronizeTranscriptPresentation,
         OpenCodeControlPresentationLifetime? presentationLifetime,
+        OpenCodeTranscriptInput? input,
         IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled,
@@ -846,18 +815,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             PendingQuestion = BuildQuestionViewItem(actionablePending.Question, PendingQuestion);
         }
 
-        var requiresFullMessageSync = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
-            || scope.HasFlag(OpenCodeControlSyncScope.State)
-            || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress)
-            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities);
-        if (synchronizeTranscriptPresentation && (requiresFullMessageSync || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)))
+        if (synchronizeTranscriptPresentation && input is not null)
         {
-            RequestTranscriptPreparation(session, toggles, diagnosticsEnabled, scope);
-        }
-
-        if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
-        {
-            SyncCollection(ToolActivities, session.ToolActivities);
+            RequestTranscriptPreparation(session, input, sessionBoundTasks, toggles, diagnosticsEnabled, scope);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
@@ -870,24 +830,23 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 SyncToolChildSessionNavigationTargets(sessionBoundTasks, showChildSessionNavigation);
             }
 
-            SyncCollection(ActiveToolActivityChips, CreateActiveToolActivityChips(session, sessionBoundTasks, showChildSessionNavigation));
-        }
-
-        if (scope.HasFlag(OpenCodeControlSyncScope.TaskProgress) && !scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
-        {
-            SyncTaskProgress(session, toggles);
+            SyncCollection(ActiveToolActivityChips, CreateActiveToolActivityChips(input!, session.ToolActivities, sessionBoundTasks, showChildSessionNavigation));
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
-            SyncCapabilities(session, toggles, diagnosticsEnabled, sessionBoundTasks);
+            SyncCapabilities(input!.Capabilities, toggles);
+        }
+
+        if ((scope & (OpenCodeControlSyncScope.TaskProgress | OpenCodeControlSyncScope.Capabilities)) != 0)
+        {
             SyncTaskProgress(session, toggles);
         }
 
         if (synchronizeTranscriptPresentation
             && (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities)))
         {
-            SyncMessageRuntimeSourceActions(session.Capabilities);
+            SyncMessageRuntimeSourceActions(input!.Capabilities);
         }
 
         if (synchronizeTranscriptPresentation
@@ -951,25 +910,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             ApprovalHistoryRecords.Add(record);
         }
 
-        RebuildApprovalReviewItems();
-    }
-
-    public void UpsertApprovalHistoryRecord(OpenCodeApprovalHistoryRecord record)
-    {
-        ArgumentNullException.ThrowIfNull(record);
-        var existing = ApprovalHistoryRecords.FirstOrDefault(item => string.Equals(item.RequestId, record.RequestId, StringComparison.Ordinal));
-        if (existing is not null)
-        {
-            ApprovalHistoryRecords.Remove(existing);
-        }
-
-        var insertIndex = 0;
-        while (insertIndex < ApprovalHistoryRecords.Count && ApprovalHistoryRecords[insertIndex].RecordedAtUtc > record.RecordedAtUtc)
-        {
-            insertIndex++;
-        }
-
-        ApprovalHistoryRecords.Insert(insertIndex, record);
         RebuildApprovalReviewItems();
     }
 
@@ -1713,18 +1653,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return OpenCodeMessageRenderState.IsAcceptedTerminalFinish(message.Metadata.FinishReason);
     }
 
-    private static bool IsRealPromptMessage(OpenCodeMessage message)
-    {
-        return message.Parts.OfType<OpenCodeFileMessagePart>().Any()
-               || message.Parts.OfType<OpenCodeTextMessagePart>().Any(static part =>
-                   !string.IsNullOrWhiteSpace(part.Text)
-                   && !part.IsSynthetic
-                   && !part.IsCompactionContinue
-                   && !part.IsCompactionReplay
-                   && (!part.Metadata.TryGetValue("source", out var source)
-                       || !string.Equals(source, "host_visible_context", StringComparison.Ordinal)));
-    }
-
     private static string? GetDiagnosticTailKind(OpenCodeMessageViewItem? item)
     {
         if (item is null)
@@ -1752,14 +1680,14 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return candidate.Role == OpenCodeMessageRole.Assistant ? candidate.Id : null;
     }
 
-    internal static string? ResolveLiveTranscriptMessageId(
+    internal static int ResolveLiveTranscriptMessageIndex(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeSessionState sessionState,
         OpenCodeMessageRenderOptions options)
     {
         if (!IsLiveAssistantTailState(sessionState) || projected.Count == 0)
         {
-            return null;
+            return -1;
         }
 
         for (var index = projected.Count - 1; index >= 0; index--)
@@ -1773,16 +1701,16 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             if (IsAssistantMessageComplete(candidate) || options.CompleteFinalOutputMessageIds.Contains(candidate.Id)
                 || candidate.Parts.FirstOrDefault() is OpenCodeWorkingSpanMessagePart or OpenCodeCompactionSummaryMessagePart)
             {
-                return null;
+                return -1;
             }
 
             // Live ownership is an execution/completion fact, not a Markdown
             // format flag. Plain text or a disabled Markdown capability must not
             // make settled history wait for a continuously changing live tail.
-            return candidate.Id;
+            return index;
         }
 
-        return null;
+        return -1;
     }
 
     private static bool IsLiveAssistantTailState(OpenCodeSessionState state)
@@ -1870,17 +1798,13 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
     }
 
-    private void SyncCapabilities(
-        IOpenCodeSession session,
-        OpenCodeFeatureToggles toggles,
-        bool diagnosticsEnabled,
-        IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
+    private void SyncCapabilities(OpenCodeSessionCapabilities capabilities, OpenCodeFeatureToggles toggles)
     {
-        var committedModel = session.Capabilities.CurrentModel;
-        _committedContextWindowTokens = session.Capabilities.AvailableModels.FirstOrDefault(model =>
+        var committedModel = capabilities.CurrentModel;
+        _committedContextWindowTokens = capabilities.AvailableModels.FirstOrDefault(model =>
             model.ProviderId == committedModel?.ProviderId && model.ModelId == committedModel?.ModelId)?.ContextWindowTokens;
-        ReconcileDraftTarget(session.Capabilities);
-        _allAvailableModels = session.Capabilities.AvailableModels
+        ReconcileDraftTarget(capabilities);
+        _allAvailableModels = capabilities.AvailableModels
             .OrderBy(model => model.ProviderDisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -1895,21 +1819,21 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         SyncCollection(AvailableModelProviders, providers);
 
-        var primaryAgents = session.Capabilities.AvailableAgents
+        var primaryAgents = capabilities.AvailableAgents
             .Where(agent => agent.IsPrimarySelectable)
             .OrderBy(agent => agent.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var mentionableAgents = session.Capabilities.AvailableAgents
+        var mentionableAgents = capabilities.AvailableAgents
             .Where(agent => agent.IsMentionable)
             .OrderBy(agent => agent.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var commands = session.Capabilities.AvailableCommands
+        var commands = capabilities.AvailableCommands
             .OrderBy(command => command.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var childSessions = session.Capabilities.ChildSessions
+        var childSessions = capabilities.ChildSessions
             .OrderBy(sessionReference => sessionReference.DisplayTitle, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var runtimeActions = session.Capabilities.RuntimeActions
+        var runtimeActions = capabilities.RuntimeActions
             .OrderBy(action => action.Kind)
             .ToArray();
         SyncCollection(AvailablePrimaryAgents, primaryAgents);
@@ -1917,24 +1841,21 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         SyncCollection(AvailableCommands, commands);
         SyncCollection(ChildSessions, childSessions);
         SyncCollection(RuntimeActions, runtimeActions);
-        ShowAgentPicker = toggles.ShowAgentPicker && session.Capabilities.SupportsAgentSelection && AvailablePrimaryAgents.Count > 0;
-        ShowModelPicker = toggles.ShowModelPicker && session.Capabilities.SupportsModelSelection;
-        _allowVariantPicker = toggles.ShowVariantPicker && session.Capabilities.SupportsVariantSelection;
-        ShowSlashCommands = toggles.ShowSlashCommands && (session.Capabilities.SupportsSlashCommands || (session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0));
-        ShowAgentMentions = toggles.ShowAgentMentions && session.Capabilities.SupportsAgentMentions;
-        ShowFileMentions = toggles.ShowFileMentions && session.Capabilities.SupportsFileMentions;
-        ShowShellCommands = toggles.ShowShellCommands && session.Capabilities.SupportsShellCommands;
-        ShowRuntimeActions = toggles.ShowRuntimeActions && session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
-        ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
-        ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
-        ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
-        ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
+        ShowAgentPicker = toggles.ShowAgentPicker && capabilities.SupportsAgentSelection && AvailablePrimaryAgents.Count > 0;
+        ShowModelPicker = toggles.ShowModelPicker && capabilities.SupportsModelSelection;
+        _allowVariantPicker = toggles.ShowVariantPicker && capabilities.SupportsVariantSelection;
+        ShowSlashCommands = toggles.ShowSlashCommands && (capabilities.SupportsSlashCommands || (capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0));
+        ShowAgentMentions = toggles.ShowAgentMentions && capabilities.SupportsAgentMentions;
+        ShowFileMentions = toggles.ShowFileMentions && capabilities.SupportsFileMentions;
+        ShowShellCommands = toggles.ShowShellCommands && capabilities.SupportsShellCommands;
+        ShowRuntimeActions = toggles.ShowRuntimeActions && capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
         ApplyDraftTarget();
         RefreshContextSizeText();
     }
 
     private static IReadOnlyList<OpenCodeToolActivityChipViewItem> CreateActiveToolActivityChips(
-        IOpenCodeSession session,
+        OpenCodeTranscriptInput input,
+        IReadOnlyList<OpenCodeToolActivity> toolActivities,
         IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
         bool showChildSessionNavigation)
     {
@@ -1945,7 +1866,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var transcriptToolKeys = new HashSet<OpenCodeToolKey>();
         var transcriptToolCallIds = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var (messageId, toolPart) in EnumerateActiveTranscriptToolParts(session.Messages))
+        foreach (var (messageId, toolPart) in EnumerateActiveTranscriptToolParts(input.Messages))
         {
             var toolCallId = string.IsNullOrWhiteSpace(toolPart.CallId) ? null : toolPart.CallId.Trim();
             if (!string.IsNullOrWhiteSpace(toolCallId) && !string.IsNullOrWhiteSpace(messageId))
@@ -1961,14 +1882,14 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 && !string.IsNullOrWhiteSpace(toolCallId))
             {
                 childSessionsByTaskKey.TryGetValue(
-                    new OpenCodeSessionBoundTaskKey(session.SessionId.Trim(), messageId.Trim(), toolCallId),
+                    new OpenCodeSessionBoundTaskKey(input.SessionId.Trim(), messageId.Trim(), toolCallId),
                     out childSession);
             }
 
             chips.Add(OpenCodeToolActivityChipViewItem.Create(toolPart, messageId, childSession));
         }
 
-        foreach (var activity in session.ToolActivities.Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
+        foreach (var activity in toolActivities.Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
         {
             var activityCallId = string.IsNullOrWhiteSpace(activity.CallId) ? null : activity.CallId.Trim();
             var matchesTranscriptTool = !string.IsNullOrWhiteSpace(activityCallId)
@@ -2147,7 +2068,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         var rows = items.Select(OpenCodeTodoItemViewItem.Create).ToArray();
-        SyncCollection(TodoItems, rows);
         _allTaskProgressRows = rows;
         _currentTaskProgressRow = ResolveCurrentTaskProgressRow(rows);
 

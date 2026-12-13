@@ -359,11 +359,8 @@
 
                           </DataTemplate></controls:DeferredTranscriptContent>
                             <controls:DeferredTranscriptContent IsContentEnabled="{Binding IsProtocolNotice}"><DataTemplate>
-                            <Border x:Name="ProtocolNoticeBlock" IsVisible="{Binding IsProtocolNotice}" IsHitTestVisible="{Binding IsSelectableProtocolNotice}" Focusable="False" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6" automation:AutomationProperties.Name="{Binding ProtocolNoticeText}">
-                               <Grid>
-                                 <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding IsSelectableProtocolNotice}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ProtocolNoticeText}" TextWrapping="Wrap" />
-                                 <TextBlock IsVisible="{Binding IsPassiveContinuation}" IsHitTestVisible="False" Focusable="False" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ProtocolNoticeText}" TextWrapping="Wrap" />
-                               </Grid>
+                            <Border x:Name="ProtocolNoticeBlock" IsVisible="{Binding IsProtocolNotice}" Focusable="False" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6" automation:AutomationProperties.Name="{Binding ProtocolNoticeText}">
+                                 <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ProtocolNoticeText}" TextWrapping="Wrap" />
                              </Border>
 
                             </DataTemplate></controls:DeferredTranscriptContent>

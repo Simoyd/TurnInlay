@@ -1779,7 +1779,7 @@ public sealed partial class OpenCodeControlTests
             SetNonPublicField(control, "_transcriptBottomLocked", false);
             SetNonPublicField(control, "_transcriptFollowQueued", true);
             SetNonPublicField(control, "_transcriptAnchorRestoreQueued", true);
-            SetNonPublicField(control, "_pendingTranscriptDetailExpanderInteraction", new Button());
+            SetNonPublicField(control, "_pendingTranscriptDetailInteraction", new Button());
             SetNonPublicField(control, "_pendingTranscriptDetailAnchor", new Button());
             SetNonPublicField(control, "_hasPendingTranscriptDetailAnchorPoint", true);
 
@@ -1871,7 +1871,7 @@ public sealed partial class OpenCodeControlTests
             SetNonPublicField(control, "_transcriptBottomLocked", false);
             SetNonPublicField(control, "_transcriptFollowQueued", true);
             SetNonPublicField(control, "_transcriptAnchorRestoreQueued", true);
-            SetNonPublicField(control, "_pendingTranscriptDetailExpanderInteraction", new Button());
+            SetNonPublicField(control, "_pendingTranscriptDetailInteraction", new Button());
             SetNonPublicField(control, "_pendingTranscriptDetailAnchor", new Button());
             SetNonPublicField(control, "_hasPendingTranscriptDetailAnchorPoint", true);
 

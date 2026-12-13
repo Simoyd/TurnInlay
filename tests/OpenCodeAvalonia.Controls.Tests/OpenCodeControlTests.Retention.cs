@@ -287,7 +287,7 @@ public sealed partial class OpenCodeControlTests
             await using var lifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.CurrentDispatcher);
             viewModel.StreamingMarkdownRenderAvailable += (_, args) => args.Complete(viewModel.ApplyStreamingMarkdownRenderAvailable(args));
             void Sync() => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, lifetime,
-                Array.Empty<OpenCodeSessionBoundTask>(), new OpenCodeFeatureToggles(), false, true, true, false, null);
+                session.CaptureTranscriptInput(), [], new OpenCodeFeatureToggles(), false, true, true, false, null);
             Sync();
             await WaitUntilAsync(() => viewModel.Messages.Count == 321 && viewModel.Messages.All(row => row.TextBlocks.Count > 0), TimeSpan.FromSeconds(5));
             Assert.Equal(321, parses);
@@ -323,7 +323,7 @@ public sealed partial class OpenCodeControlTests
             var viewModel = new OpenCodeControlViewModel();
             await using var lifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.UIThread);
             void Sync() => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, lifetime,
-                Array.Empty<OpenCodeSessionBoundTask>(), new OpenCodeFeatureToggles(), false, true, true, false, null);
+                session.CaptureTranscriptInput(), [], new OpenCodeFeatureToggles(), false, true, true, false, null);
             Sync();
             await viewModel.DrainRenderOperationsAsync();
             var notified = new List<string>();

@@ -194,20 +194,21 @@ internal static class OpenCodeTranscriptProjection
         };
     }
 
-    internal static IReadOnlySet<string> GetProjectionPresentationOwnerIds(OpenCodeTranscriptInput input, IReadOnlyList<OpenCodeMessage>? currentProjection = null)
+    internal static IReadOnlyList<OpenCodeMessage> ProjectSelectedTranscriptRows(OpenCodeCompactionRegionBody selected) =>
+        ProjectSemanticTranscriptRows(selected.PrecedingSummaryRow is { } predecessor ? [predecessor, .. selected.Rows] : selected.Rows);
+
+    internal static IReadOnlySet<string> GetProjectionPresentationOwnerIds(OpenCodeTranscriptInput input,
+        IReadOnlyList<OpenCodeMessage>? currentProjection = null, IReadOnlyList<OpenCodeMessage>? selectedProjection = null)
     {
         var owners = new HashSet<string>(StringComparer.Ordinal);
         if (input.Baseline is not { } baseline)
         {
-            AddOwners(input.Messages.SelectMany(ProjectRetryAttempts));
+            AddOwners(currentProjection ?? ProjectTranscriptBaseline(input));
             return owners;
         }
 
         AddOwners(currentProjection ?? ProjectSemanticTranscriptRows(baseline.CurrentRows));
-        var selected = input.SelectedRegion;
-        var selectedRows = selected.PrecedingSummaryRow is { } predecessor
-            ? new[] { predecessor }.Concat(selected.Rows).ToArray() : selected.Rows;
-        AddOwners(ProjectSemanticTranscriptRows(selectedRows));
+        AddOwners(selectedProjection ?? ProjectSelectedTranscriptRows(input.SelectedRegion));
         owners.ExceptWith(input.RetiredOwnerIds);
         return owners;
 

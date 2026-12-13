@@ -14,6 +14,6 @@ public partial class OpenCodeControl
         BeginTranscriptDetailInteraction(button);
         _viewModel.ToggleBackgroundShell(row, session);
         QueueTranscriptDetailAnchorRestore(button, _transcriptDetailAnchorGeneration, 0);
-        _pendingTranscriptDetailExpanderInteraction = null;
+        _pendingTranscriptDetailInteraction = null;
     }
 }

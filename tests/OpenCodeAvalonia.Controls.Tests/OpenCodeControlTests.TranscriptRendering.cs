@@ -2265,6 +2265,7 @@ Safe paragraph.
                     OpenCodeControlSyncScope.All,
                     true,
                     lifetime,
+                    fakeSession.CaptureTranscriptInput(),
                     Array.Empty<OpenCodeSessionBoundTask>(),
                     new OpenCodeFeatureToggles
                     {
@@ -2618,7 +2619,12 @@ Safe paragraph.
             var block = Assert.Single(ReadTranscriptBlocks(message));
             Assert.Equal("ProtocolNotice", ReadEnumName(block, "Kind"));
             Assert.Equal(string.Empty, ReadProperty<string>(message, "PlainText"));
-            Assert.Contains("Response opened. No visible Content.", VisibleText(window));
+            var notice = Assert.Single(window.GetVisualDescendants().OfType<Border>(), candidate =>
+                candidate.Name == "ProtocolNoticeBlock" && IsEffectivelyVisible(candidate));
+            var selectable = Assert.Single(notice.GetVisualDescendants().OfType<SelectableTextBlock>(), IsEffectivelyVisible);
+            Assert.True(selectable.IsHitTestVisible);
+            Assert.Equal("Response opened. No visible Content.", selectable.Text);
+            Assert.Equal(selectable.Text, AutomationProperties.GetName(notice));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
 
             window.Close();
@@ -4350,6 +4356,7 @@ Safe paragraph.
                     OpenCodeControlSyncScope.All,
                     true,
                     lifetime,
+                    fakeSession.CaptureTranscriptInput(),
                     Array.Empty<OpenCodeSessionBoundTask>(),
                     OpenCodeFeatureToggles.Default,
                     diagnosticsEnabled: false,
