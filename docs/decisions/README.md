@@ -28,6 +28,7 @@ This index routes agents to current durable decisions. Decision records are hist
 
 | Area | Current decision |
 | --- | --- |
+| Selected OpenCode 2.5.1 | [Native upgrade, activation and proof](2026-12-13-native-251.md): asynchronous children, conditional compaction and private V2 continuity. |
 | Control-first framework boundary | `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md` and `docs/decisions/2026-04-22-component-first-host-owned-ade-philosophy.md` |
 | Native V2 and legacy clean break | `docs/decisions/2026-11-01-native-v2-clean-break.md`: native 2.2.5 replaces V1-only protocol restrictions; no V1 compatibility or legacy-session migration; product behavior and safety boundaries remain required |
 | TUI / SampleHost phase one | `docs/decisions/2026-11-05-tui-parity-phase-one.md`: D1–D9 notice/file/draft/action/Stop/project-approval behavior, authorized private override reset and home classification; QA remains incomplete |

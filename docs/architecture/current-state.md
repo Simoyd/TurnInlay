@@ -1,16 +1,23 @@
 # Current State
 
-Last updated: 2026-11-16
+Last updated: 2026-12-13
 
 This is a contributor mechanism dashboard, not public product-readiness evidence. Source presence and passing tests do not establish security, usability, platform support or release fitness. See [alpha status](../reference/alpha-status-and-known-limitations.md).
 
 ## Authority And Reading Order
 
 1. `AGENTS.md` owns operating policy, worktree/write boundaries and completion integrity.
-2. [Decisions](../decisions/README.md) own locked policy; the [native V2 clean break](../decisions/2026-11-01-native-v2-clean-break.md) owns this upgrade.
+2. [Decisions](../decisions/README.md) own locked policy; the [native V2 clean break](../decisions/2026-11-01-native-v2-clean-break.md) governs the V1 boundary. The [2.5.1 decision](../decisions/2026-12-13-native-251.md) owns the current upgrade.
 3. [Product boundary](product-boundary.md) owns host/control/sample responsibilities.
 4. This dashboard owns current engineering state; [control contract](../reference/control-contract.md), [transcript projection](../reference/transcript-projection.md), and [compatibility](../reference/compatibility-versioning.md) own detailed current behavior.
 5. [Plans index](../../plans/README.md) routes historical execution evidence. V1 plans are not native implementation policy.
+
+## Native 2.5.1
+
+- **Current selection:** `2.5.1-avalonia.dev`, upstream gitlink `890c2a8cd783d2bbbf5687e27c37fbec5c6e20cd`. Local Linux x64 build and headless suites passed on product `9ea8a480e`. [Decision and validation](../decisions/2026-12-13-native-251.md) record exact lineage, proof and limits. Older selections and test counts below are historical.
+- Subagents now run asynchronously. Existing approval routing, private profiles, independent child placement, retained history and [custom compaction](../reference/native-compaction.md) remain. Private automations default off. No optional parity UI was selected.
+- **Before activation:** back up the entire stopped private profile, not just the pane references or executable. Eligible work may resume on startup. Check automation configuration and old schedules; conversion refuses to discard unsupported rows. Do not delete the database to get past that refusal. If the [earlier one-time reset](../decisions/2026-11-05-tui-parity-phase-one.md) has not yet run, it clears **all private session allow/ask/deny overrides**, including restrictive ones. Project grants, conversations and configuration are preserved. A completed reset is not repeated.
+- Windows and managed WSL execution, live provider accounts, existing user profiles and deployment: **not run**. Use the matching frontend and sidecar together. No one-click binary downgrade is claimed.
 
 ## Accepted Local Phase One — TUI Parity
 

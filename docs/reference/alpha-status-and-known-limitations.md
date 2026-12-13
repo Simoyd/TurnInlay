@@ -2,7 +2,7 @@
 
 Public-readiness baseline review: 2026-09-07. Native source/evidence reconciliation: 2026-11-02; no broad readiness promotion. Older matrix dates retain their original scopes.
 
-Native source/evidence routing updated 2026-11-02: the selected `2.2.5-avalonia.dev` source and exact current proof live in [current state](../architecture/current-state.md). Native V2 replaces the V1 engine without old-session migration. Native API attachment has bounded Linux/current-RID proof and completed targeted source review; privileged port-80 live proof is blocked by host permissions. These results do not promote public readiness or establish Windows/UI/provider quality. Historical V1 failures remain in [validation history](../architecture/2026-11-01-sidecar-validation-history.md) and their plans; they are not automatically current native reproductions.
+Native source/evidence routing updated 2026-12-13: the selected `2.5.1-avalonia.dev` source, private V2 activation notes and exact current proof live in [current state](../architecture/current-state.md#native-251). Native V2 does not import V1 sessions. Native API attachment has bounded Linux/current-RID proof; privileged port-80 live proof remains blocked by host permissions. These results do not promote public readiness or establish Windows/UI/provider quality. Historical V1 failures remain in [validation history](../architecture/2026-11-01-sidecar-validation-history.md) and their plans; they are not automatically current native reproductions.
 
 The 2026-10-31 retry/failure local acceptance is historical V1 evidence. Current native retry proof and its limits are listed below; no public-readiness or security promotion is made.
 

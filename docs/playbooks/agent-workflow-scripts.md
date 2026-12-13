@@ -120,7 +120,7 @@ When source build inputs contain canonical direct GitHub workspace dependencies 
 
 Managed WSL packages use manifest schema 2. Selected-source builds carry exact `normalized-selected-source` provenance; an explicit trusted raw executable carries `explicit-prebuilt`. Schema 1 packages are stale and require repackaging, and package reuse, runtime installation, and resolver stamps require matching schema-2 provenance.
 
-Native 2.2.5 selected-source builds use `packages/cli`, `--single --baseline --skip-install --skip-web-ui`, `cli-*` build output and `cliPackageJsonSha256` provenance. Public executable/archive names remain `opencode-*`. This package manifest schema 2 is unrelated to session snapshot schema 3. Native startup consumes `/api/info`/the native banner and generated header-only Basic auth through owned `OPENCODE_PASSWORD` with fixed user `opencode`; PureMode uses the existing empty plugin source, not a `--pure` argument. These mappings do not relax launch verification, isolation or Windows operator boundaries.
+Native 2.5.1 selected-source builds use `packages/cli`, `--single --baseline --skip-install --skip-web-ui`, `cli-*` build output and `cliPackageJsonSha256` provenance. Public executable/archive names remain `opencode-*`. This package manifest schema 2 is unrelated to session snapshot schema 3. Native startup consumes `/api/info`/the native banner and generated header-only Basic auth through owned `OPENCODE_PASSWORD` with fixed user `opencode`; PureMode uses the existing empty plugin source, not a `--pure` argument. These mappings do not relax launch verification, isolation or Windows operator boundaries.
 
 ## Local Closeout To `dev_local`
 
