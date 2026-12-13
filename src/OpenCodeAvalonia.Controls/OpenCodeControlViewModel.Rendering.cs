@@ -37,7 +37,7 @@ internal sealed partial class OpenCodeControlViewModel
         {
             epoch = _renderDataEpoch;
             if (_messageRenderCache.TryGetValue(message.Id, out var cached)
-                && ReferenceEquals(cached.Source, message) && cached.Dependencies == dependencies)
+                && ReferenceEquals(cached.Description.Source, message) && cached.Dependencies == dependencies)
             {
                 if (epoch == expectedEpoch) Touch(_messageRenderCacheLru, _messageRenderCacheNodes, message.Id);
                 return cached.Description;
@@ -49,8 +49,7 @@ internal sealed partial class OpenCodeControlViewModel
             if (epoch != _renderDataEpoch || epoch != expectedEpoch) return description;
             RemoveMessageRenderCacheEntry(message.Id);
             var bytes = EstimateMessageRenderBytes(message);
-            _messageRenderCache[message.Id] = new(description.Fingerprint, streaming, description, bytes)
-            { Source = message, Dependencies = dependencies };
+            _messageRenderCache[message.Id] = new(dependencies, description, bytes);
             _messageRenderCacheEstimatedBytes += bytes;
             Touch(_messageRenderCacheLru, _messageRenderCacheNodes, message.Id);
             while ((_messageRenderCache.Count > MaxMessageRenderCacheEntries || _messageRenderCacheEstimatedBytes > MaxMessageRenderCacheEstimatedBytes)
@@ -182,13 +181,15 @@ internal sealed partial class OpenCodeControlViewModel
             // gate as the epoch fence so an in-flight Describe cannot slip an old
             // dependent entry between inventory inspection and removal.
             foreach (var (id, entry) in _messageRenderCache)
-                if (entry.Source is { } source
-                    && (OpenCodeTranscriptProjection.EnumerateProjectedSourceIds(source).Any(retired.Contains)
-                        || source.Parts.FirstOrDefault() is OpenCodeWorkingSpanMessagePart
-                        && OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(
-                            OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(source.Id), out var owner)
-                        && retired.Contains(owner)))
+            {
+                var source = entry.Description.Source;
+                if (OpenCodeTranscriptProjection.EnumerateProjectedSourceIds(source).Any(retired.Contains)
+                    || source.Parts.FirstOrDefault() is OpenCodeWorkingSpanMessagePart
+                    && OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(
+                        OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(source.Id), out var owner)
+                    && retired.Contains(owner))
                     retired.Add(id);
+            }
             foreach (var id in retired) RemoveMessageRenderCacheEntry(id);
             foreach (var (text, entry) in _markdownRenderCache.ToArray())
             {

@@ -349,42 +349,58 @@ public partial class MainWindow : Window
             SetSampleStatus("Idle. Choose an existing workspace, then use Start / Restart to start the embedded control.");
             return;
         }
+        await StartFromConfigurationAsync(restart: false);
+    }
 
+    private async void OnRestartClick(object? sender, RoutedEventArgs e) =>
+        await StartFromConfigurationAsync(restart: true);
+
+    private async Task StartFromConfigurationAsync(bool restart)
+    {
         if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage))
         {
             SetSampleStatus(errorMessage ?? "Debug host configuration is invalid.");
-            AppendDebugEntry(errorMessage ?? "auto-start configuration rejected");
+            AppendDebugEntry(errorMessage ?? (restart ? "debug host configuration rejected" : "auto-start configuration rejected"));
             return;
         }
 
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
-        SetSampleStatus("Auto-starting built-in runtime path...");
+        SetSampleStatus(restart ? "Restarting control with pending debug-host configuration..." : "Auto-starting built-in runtime path...");
+        var operation = restart ? "restart requested" : "auto-start initializing control";
         AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
-            $"auto-start initializing control for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
+            $"{operation} for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
             pendingConfiguration.RuntimeConfiguration.WorkspacePath));
 
         try
         {
+            if (restart)
+            {
+                await ResetControlAndTrackStateAsync();
+                _activeSessionId = null;
+                _navigationBackStack.Clear();
+            }
             ApplyPendingConfiguration(pendingConfiguration);
             await StartControlAndTrackStateAsync();
             _activeSessionId = ControlSurface.ActiveSessionId;
             UpdateNavigationStatus();
-            SetSampleStatus("Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
-            AppendDebugEntry(_activeSessionId is null ? "auto-start completed without an active session" : $"auto-start attached active session: {_activeSessionId}");
+            SetSampleStatus(restart
+                ? "Control restarted. The first prompt, slash command, or shell command creates the OpenCode session if needed."
+                : "Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
+            var label = restart ? "control restart" : "auto-start";
+            AppendDebugEntry(_activeSessionId is null ? $"{label} completed without an active session" : $"{label} attached active session: {_activeSessionId}");
         }
         catch (Exception ex)
         {
             SetSampleStatus($"Start failed: {ex.Message}");
-            AppendDebugEntry($"auto-start failed: {ex.Message}");
+            AppendDebugEntry(restart ? $"start failed: {ex.Message}" : $"auto-start failed: {ex.Message}");
         }
         finally
         {
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
             _resetButton.IsEnabled = true;
-            _runRemountProbeButton.IsEnabled = true;
         }
     }
 
@@ -431,51 +447,6 @@ public partial class MainWindow : Window
         {
             _closeAfterShutdown = true;
             Close();
-        }
-    }
-
-    private async void OnRestartClick(object? sender, RoutedEventArgs e)
-    {
-        if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage))
-        {
-            SetSampleStatus(errorMessage ?? "Debug host configuration is invalid.");
-            AppendDebugEntry(errorMessage ?? "debug host configuration rejected");
-            return;
-        }
-
-        SetConfigurationEnabled(false);
-        _startButton.IsEnabled = false;
-        _resetButton.IsEnabled = false;
-        _runRemountProbeButton.IsEnabled = false;
-        SetSampleStatus("Restarting control with pending debug-host configuration...");
-        AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
-            $"restart requested for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
-            pendingConfiguration.RuntimeConfiguration.WorkspacePath));
-
-        try
-        {
-            await ResetControlAndTrackStateAsync();
-            _activeSessionId = null;
-            _navigationBackStack.Clear();
-            ApplyPendingConfiguration(pendingConfiguration);
-            await StartControlAndTrackStateAsync();
-            _activeSessionId = ControlSurface.ActiveSessionId;
-            UpdateNavigationStatus();
-            SetSampleStatus("Control restarted. The first prompt, slash command, or shell command creates the OpenCode session if needed.");
-            AppendDebugEntry(_activeSessionId is null ? "control restart completed without an active session" : $"control restart attached active session: {_activeSessionId}");
-            SetConfigurationEnabled(true);
-            _startButton.IsEnabled = true;
-            _resetButton.IsEnabled = true;
-            _runRemountProbeButton.IsEnabled = true;
-        }
-        catch (Exception ex)
-        {
-            SetConfigurationEnabled(true);
-            _startButton.IsEnabled = true;
-            _resetButton.IsEnabled = true;
-            _runRemountProbeButton.IsEnabled = true;
-            SetSampleStatus($"Start failed: {ex.Message}");
-            AppendDebugEntry($"start failed: {ex.Message}");
         }
     }
 

@@ -107,7 +107,7 @@ internal sealed partial class OpenCodeControlViewModel
         // authority, including a scope suspended before its first publication.
         lock (_renderDataGate)
             foreach (var (id, entry) in _messageRenderCache)
-                if (entry.Source is { } source && !SourceIsAvailable(source, input, inventory)) retired.Add(id);
+                if (!SourceIsAvailable(entry.Description.Source, input, inventory)) retired.Add(id);
         _latestSourceInventory = inventory;
         foreach (var id in _acceptedMarkdownSources.Keys.ToArray())
         {

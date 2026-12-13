@@ -1601,10 +1601,10 @@ public sealed partial class OpenCodeControlTests
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
 
-            await WaitUntilAsync(
-                () => string.Equals(ReadWorkingNestedTaskActivitySummaryText(control, "msg-task"), "↳ Bash: updated hidden", StringComparison.Ordinal),
-                TimeSpan.FromSeconds(2));
+            // The replacement Working row is staged before its nested children.
+            // Inspect the committed tree, not an intermediate empty collection.
             await WaitForTranscriptAsync(control);
+            Assert.Equal("↳ Bash: updated hidden", ReadWorkingNestedTaskActivitySummaryText(control, "msg-task"));
             var afterIds = ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).ToArray();
             var afterDiagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 100));
 

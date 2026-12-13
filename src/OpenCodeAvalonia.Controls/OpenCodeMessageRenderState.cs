@@ -39,14 +39,9 @@ internal readonly record struct OpenCodeMessageRenderOptions(
 }
 
 internal sealed record OpenCodeMessageRenderCacheEntry(
-    int Fingerprint,
-    bool UsesStreamingMarkdown,
+    int Dependencies,
     OpenCodePreparedMessageDescription Description,
-    long EstimatedBytes)
-{
-    internal OpenCodeMessage? Source { get; init; }
-    internal int Dependencies { get; init; }
-}
+    long EstimatedBytes);
 
 internal sealed record OpenCodeMarkdownRenderCacheEntry(OpenCodeMarkdownParseResult Result, long EstimatedBytes)
 {
