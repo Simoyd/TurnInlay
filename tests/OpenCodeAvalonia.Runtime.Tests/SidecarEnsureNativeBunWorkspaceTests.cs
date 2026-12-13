@@ -40,13 +40,14 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
         Assert.True(runner.ExecutableModeVisibleAtInstall);
         Assert.False(File.Exists(Path.Combine(install.WorkingDirectory, FakeRepo.UntrackedSentinelName)));
         var build = Assert.Single(runner.BunRequests.Where(static request =>
-            request.Arguments.SequenceEqual(["run", "build", "--single", "--baseline", "--skip-install", "--skip-web-ui"], StringComparer.Ordinal)));
+            request.Arguments.SequenceEqual(["run", "build", "--skip-install", "--skip-web-ui"], StringComparer.Ordinal)));
         Assert.NotNull(build.Environment);
         Assert.StartsWith(
             Path.GetDirectoryName(build.FilePath) + Path.PathSeparator,
             build.Environment!["PATH"],
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, build.Environment["OPENCODE_VERSION"]);
+        Assert.Equal("linux-x64-baseline", build.Environment["OPENCODE_TARGET"]);
         Assert.Equal(before, repo.SnapshotSelectedCheckout());
         Assert.Equal(["archive", "install", "build"], runner.Order);
     }
@@ -342,7 +343,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
                     return Task.FromResult(Success(string.Empty));
                 }
 
-                if (request.Arguments.SequenceEqual(["run", "build", "--single", "--baseline", "--skip-install", "--skip-web-ui"], StringComparer.Ordinal))
+                if (request.Arguments.SequenceEqual(["run", "build", "--skip-install", "--skip-web-ui"], StringComparer.Ordinal))
                 {
                     Order.Add("build");
                     if (FailBuild)

@@ -16,7 +16,7 @@ internal static class Program
 {
     private const string AuthoritativeSidecarWorkspacePath = "packages/cli";
     private const string DefaultDevVersion = "2.5.1-avalonia.dev";
-    private const string ExpectedForkSourceCommit = "890c2a8cd783d2bbbf5687e27c37fbec5c6e20cd";
+    private const string ExpectedForkSourceCommit = "9a9cbfb0a29447442dab1992ef657f7be8a1a8ec";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string AuthorityFilePrefix = "opencode-dev-sidecar.";
     private const string AuthorityFileSuffix = ".authority.json";
@@ -262,7 +262,7 @@ internal static class Program
 
         try
         {
-            await RunCurrentRidBunBuildAsync(bunPath, bunWorkspace, bunPackageRoot, devVersion, buildInputProof).ConfigureAwait(false);
+            await RunCurrentRidBunBuildAsync(bunPath, bunWorkspace, bunPackageRoot, layout, buildInputProof).ConfigureAwait(false);
         }
         catch (ToolFailureException failure) when (bunWorkspace.WasReusedWindowsLocalWorkspace)
         {
@@ -279,7 +279,7 @@ internal static class Program
 
             try
             {
-                await RunCurrentRidBunBuildAsync(bunPath, bunWorkspace, bunPackageRoot, devVersion, buildInputProof).ConfigureAwait(false);
+                await RunCurrentRidBunBuildAsync(bunPath, bunWorkspace, bunPackageRoot, layout, buildInputProof).ConfigureAwait(false);
             }
             catch (ToolFailureException retryFailure)
             {
@@ -663,7 +663,7 @@ internal static class Program
         await InvokeManagedWslBuildWithTransientRetryAsync(
             wslPath,
             selectedDistro,
-            ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "set -eu; bun_dir=${2%/*}; if [ -z \"$bun_dir\" ]; then bun_dir=/; elif [ \"$bun_dir\" = \"$2\" ]; then bun_dir=.; fi; PATH=\"$bun_dir${PATH:+:$PATH}\"; export PATH; OPENCODE_VERSION=\"$1\" \"$2\" run build --single --baseline --skip-install --skip-web-ui", "oca-managed-wsl-build", identity.Identity.DevVersion, bunTool.Path],
+            ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "set -eu; bun_dir=${2%/*}; if [ -z \"$bun_dir\" ]; then bun_dir=/; elif [ \"$bun_dir\" = \"$2\" ]; then bun_dir=.; fi; PATH=\"$bun_dir${PATH:+:$PATH}\"; export PATH; OPENCODE_VERSION=\"$1\" OPENCODE_TARGET=\"$3\" \"$2\" run build --skip-install --skip-web-ui", "oca-managed-wsl-build", identity.Identity.DevVersion, bunTool.Path, layout.Target],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds)).ConfigureAwait(false);
 
         Directory.CreateDirectory(cacheNativeDirectory);
@@ -2315,12 +2315,12 @@ internal static class Program
     {
         return rid switch
         {
-            "win-x64" => new SidecarLayout("cli-windows-x64-baseline", "opencode-windows-x64-baseline.zip", "opencode.exe"),
-            "win-arm64" => new SidecarLayout("cli-windows-arm64", "opencode-windows-arm64.zip", "opencode.exe"),
-            "linux-x64" => new SidecarLayout("cli-linux-x64-baseline", "opencode-linux-x64-baseline.tar.gz", "opencode"),
-            "linux-arm64" => new SidecarLayout("cli-linux-arm64", "opencode-linux-arm64.tar.gz", "opencode"),
-            "osx-x64" => new SidecarLayout("cli-darwin-x64-baseline", "opencode-darwin-x64-baseline.zip", "opencode"),
-            "osx-arm64" => new SidecarLayout("cli-darwin-arm64", "opencode-darwin-arm64.zip", "opencode"),
+            "win-x64" => new SidecarLayout("windows-x64-baseline", "opencode-windows-x64-baseline.zip", "opencode.exe"),
+            "win-arm64" => new SidecarLayout("windows-arm64", "opencode-windows-arm64.zip", "opencode.exe"),
+            "linux-x64" => new SidecarLayout("linux-x64-baseline", "opencode-linux-x64-baseline.tar.gz", "opencode"),
+            "linux-arm64" => new SidecarLayout("linux-arm64", "opencode-linux-arm64.tar.gz", "opencode"),
+            "osx-x64" => new SidecarLayout("darwin-x64-baseline", "opencode-darwin-x64-baseline.zip", "opencode"),
+            "osx-arm64" => new SidecarLayout("darwin-arm64", "opencode-darwin-arm64.zip", "opencode"),
             _ => throw new ToolFailureException($"Unsupported dev sidecar RID '{rid}'."),
         };
     }
@@ -2489,7 +2489,7 @@ internal static class Program
             DistName: layout.DistName,
             ExecutableName: layout.ExecutableName,
             InstallCommand: GetInstallCommand(),
-            BuildCommand: GetBuildCommand(devVersion),
+            BuildCommand: $"OPENCODE_VERSION={devVersion} OPENCODE_TARGET={layout.Target} bun run build --skip-install --skip-web-ui",
             Normalization: normalization,
             Inputs: new SidecarIdentityInputs(
                 RootPackageJsonSha256: Sha256Hex(manifests["package.json"]),
@@ -2689,11 +2689,6 @@ internal static class Program
     private static string GetInstallCommand()
     {
         return "bun install --frozen-lockfile --ignore-scripts";
-    }
-
-    private static string GetBuildCommand(string devVersion)
-    {
-        return $"OPENCODE_VERSION={devVersion} bun run build --single --baseline --skip-install --skip-web-ui";
     }
 
     private static string GetAppLocalStampPath(string appLocalExecutable)
@@ -3046,7 +3041,7 @@ internal static class Program
         string bunPath,
         WindowsBunBuildWorkspace bunWorkspace,
         string bunPackageRoot,
-        string devVersion,
+        SidecarLayout layout,
         SidecarBuildInputProof buildInputProof)
     {
         var bunBuildRoot = bunWorkspace.BuildRoot;
@@ -3088,10 +3083,11 @@ internal static class Program
             bunBuildRoot,
             bunEnvironment,
             failureMessage: "Bun dependency install failed.").ConfigureAwait(false);
-        bunEnvironment["OPENCODE_VERSION"] = devVersion;
+        bunEnvironment["OPENCODE_VERSION"] = buildInputProof.IdentityState.Identity.DevVersion;
+        bunEnvironment["OPENCODE_TARGET"] = layout.Target;
         await InvokeToolAsync(
             bunPath,
-            ["run", "build", "--single", "--baseline", "--skip-install", "--skip-web-ui"],
+            ["run", "build", "--skip-install", "--skip-web-ui"],
             bunPackageRoot,
             bunEnvironment,
             "OpenCode sidecar build failed.").ConfigureAwait(false);
@@ -5599,7 +5595,10 @@ internal sealed record CommandLineOptions(
 
 }
 
-internal sealed record SidecarLayout(string DistName, string AssetName, string ExecutableName);
+internal sealed record SidecarLayout(string Target, string AssetName, string ExecutableName)
+{
+    public string DistName => "cli-" + Target;
+}
 
 internal sealed record SidecarIdentityState(SidecarIdentity Identity, string IdentityHash);
 

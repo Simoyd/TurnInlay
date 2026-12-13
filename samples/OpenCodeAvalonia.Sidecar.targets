@@ -1,0 +1,70 @@
+<Project>
+
+  <PropertyGroup>
+    <OpenCodeAvaloniaEnsureDevSidecar Condition="'$(OpenCodeAvaloniaEnsureDevSidecar)' == ''">true</OpenCodeAvaloniaEnsureDevSidecar>
+    <OpenCodeAvaloniaPackageManagedWslSidecar Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == '' And '$(RuntimeIdentifier)' == 'win-x64'">true</OpenCodeAvaloniaPackageManagedWslSidecar>
+    <OpenCodeAvaloniaPackageManagedWslSidecar Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == ''">false</OpenCodeAvaloniaPackageManagedWslSidecar>
+    <OpenCodeAvaloniaManagedWslBuildDistro Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' == ''">$([System.Environment]::GetEnvironmentVariable('OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO'))</OpenCodeAvaloniaManagedWslBuildDistro>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(DesignTimeBuild)' != 'true' And (('$(OpenCodeAvaloniaEnsureDevSidecar)' == 'true' And '$(Configuration)' == 'Debug') Or '$(OpenCodeAvaloniaPackageManagedWslSidecar)' == 'true')">
+    <ProjectReference Include="..\..\tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj"
+                       ReferenceOutputAssembly="false"
+                      OutputItemType="OpenCodeAvaloniaSidecarEnsureTool"
+                      AdditionalProperties="OpenCodeAvaloniaEnsureDevSidecar=false" />
+  </ItemGroup>
+
+  <Target Name="EnsureOpenCodeDevSidecar" AfterTargets="Build" Condition="'$(OpenCodeAvaloniaEnsureDevSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(Configuration)' == 'Debug'">
+    <PropertyGroup>
+      <OpenCodeAvaloniaSidecarEnsureToolPath>@(OpenCodeAvaloniaSidecarEnsureTool-&gt;'%(FullPath)')</OpenCodeAvaloniaSidecarEnsureToolPath>
+    </PropertyGroup>
+    <Error Condition="'$(OpenCodeAvaloniaSidecarEnsureToolPath)' == ''" Text="Unable to resolve OpenCodeAvalonia.SidecarEnsure build output." />
+    <Exec Command="dotnet &quot;$(OpenCodeAvaloniaSidecarEnsureToolPath)&quot; --target-dir &quot;$(TargetDir).&quot; --configuration &quot;$(Configuration)&quot; --repo-root &quot;$(MSBuildProjectDirectory)/../..&quot;"
+          StandardOutputImportance="High"
+          StandardErrorImportance="High" />
+  </Target>
+
+  <Target Name="ValidateOpenCodeManagedWslBuildDistro">
+    <PropertyGroup>
+      <OpenCodeAvaloniaManagedWslBuildDistroIsSupported>$([System.Text.RegularExpressions.Regex]::IsMatch('$(OpenCodeAvaloniaManagedWslBuildDistro)', '\AUbuntu(?:-[A-Za-z0-9._-]+)?\z'))</OpenCodeAvaloniaManagedWslBuildDistroIsSupported>
+    </PropertyGroup>
+    <Error Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' != '' And '$(OpenCodeAvaloniaManagedWslBuildDistroIsSupported)' != 'true'" Text="OpenCodeAvaloniaManagedWslBuildDistro must be Ubuntu or Ubuntu-* with only ASCII letters, digits, dot, underscore, or hyphen." />
+  </Target>
+
+  <Target Name="ValidateOpenCodeManagedWslBuildDistroForBuild"
+          BeforeTargets="PackageOpenCodeManagedWslSidecar"
+          DependsOnTargets="ValidateOpenCodeManagedWslBuildDistro"
+          Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true'" />
+
+  <Target Name="ValidateOpenCodeManagedWslBuildDistroForPublish"
+          BeforeTargets="PackagePublishedOpenCodeManagedWslSidecar"
+          DependsOnTargets="ValidateOpenCodeManagedWslBuildDistro"
+          Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(PublishDir)' != ''" />
+
+  <Target Name="PackageOpenCodeManagedWslSidecar" AfterTargets="Build" Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <OpenCodeAvaloniaSidecarEnsureToolPath>@(OpenCodeAvaloniaSidecarEnsureTool-&gt;'%(FullPath)')</OpenCodeAvaloniaSidecarEnsureToolPath>
+      <OpenCodeAvaloniaManagedWslPackageSourceArg Condition="'$(OpenCodeAvaloniaManagedWslPackageSource)' != ''"> --managed-wsl-package-source &quot;$(OpenCodeAvaloniaManagedWslPackageSource)&quot;</OpenCodeAvaloniaManagedWslPackageSourceArg>
+      <OpenCodeAvaloniaManagedWslBuildDistroEnvironment Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' != ''">OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO=$(OpenCodeAvaloniaManagedWslBuildDistro)</OpenCodeAvaloniaManagedWslBuildDistroEnvironment>
+    </PropertyGroup>
+    <Error Condition="'$(OpenCodeAvaloniaSidecarEnsureToolPath)' == ''" Text="Unable to resolve OpenCodeAvalonia.SidecarEnsure build output for managed WSL sidecar packaging." />
+    <Exec Command="dotnet &quot;$(OpenCodeAvaloniaSidecarEnsureToolPath)&quot; --target-dir &quot;$(TargetDir).&quot; --configuration &quot;$(Configuration)&quot; --repo-root &quot;$(MSBuildProjectDirectory)/../..&quot; --managed-wsl-package-only$(OpenCodeAvaloniaManagedWslPackageSourceArg)"
+          EnvironmentVariables="$(OpenCodeAvaloniaManagedWslBuildDistroEnvironment)"
+          StandardOutputImportance="High"
+          StandardErrorImportance="High" />
+  </Target>
+
+  <Target Name="PackagePublishedOpenCodeManagedWslSidecar" AfterTargets="Publish" Condition="'$(OpenCodeAvaloniaPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(PublishDir)' != ''">
+    <PropertyGroup>
+      <OpenCodeAvaloniaSidecarEnsureToolPath>@(OpenCodeAvaloniaSidecarEnsureTool-&gt;'%(FullPath)')</OpenCodeAvaloniaSidecarEnsureToolPath>
+      <OpenCodeAvaloniaManagedWslPackageSourceArg Condition="'$(OpenCodeAvaloniaManagedWslPackageSource)' != ''"> --managed-wsl-package-source &quot;$(OpenCodeAvaloniaManagedWslPackageSource)&quot;</OpenCodeAvaloniaManagedWslPackageSourceArg>
+      <OpenCodeAvaloniaManagedWslBuildDistroEnvironment Condition="'$(OpenCodeAvaloniaManagedWslBuildDistro)' != ''">OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO=$(OpenCodeAvaloniaManagedWslBuildDistro)</OpenCodeAvaloniaManagedWslBuildDistroEnvironment>
+    </PropertyGroup>
+    <Error Condition="'$(OpenCodeAvaloniaSidecarEnsureToolPath)' == ''" Text="Unable to resolve OpenCodeAvalonia.SidecarEnsure build output for managed WSL sidecar publish packaging." />
+    <Exec Command="dotnet &quot;$(OpenCodeAvaloniaSidecarEnsureToolPath)&quot; --target-dir &quot;$(PublishDir).&quot; --configuration &quot;$(Configuration)&quot; --repo-root &quot;$(MSBuildProjectDirectory)/../..&quot; --managed-wsl-package-only$(OpenCodeAvaloniaManagedWslPackageSourceArg)"
+          EnvironmentVariables="$(OpenCodeAvaloniaManagedWslBuildDistroEnvironment)"
+          StandardOutputImportance="High"
+          StandardErrorImportance="High" />
+  </Target>
+
+</Project>

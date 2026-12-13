@@ -1506,6 +1506,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             .SelectMany(static request => ExtractShellScripts(request.Arguments))
             .Where(static script => script.Contains("\"$2\" run build", StringComparison.Ordinal)));
         AssertBuildScriptPrependsResolvedBunDirectoryToPath(buildScript);
+        Assert.Contains("OPENCODE_TARGET=\"$3\"", buildScript);
+        Assert.Contains(fakeRunner.WslRequests, request => request.Arguments.Contains(buildScript)
+            && request.Arguments[^1] == "linux-x64-baseline");
         Assert.DoesNotContain(fakeRunner.WslRequests, request => request.Arguments.Contains("bun", StringComparer.Ordinal) && request.Arguments.Contains("install", StringComparer.Ordinal));
     }
 
@@ -1832,27 +1835,29 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
                      Path.Combine("samples", "OpenCodeAvalonia.ZellijSampleHost", "OpenCodeAvalonia.ZellijSampleHost.csproj"),
                  })
         {
-            var project = File.ReadAllText(Path.Combine(ResolveRepoRoot(), relativePath));
-            Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar", project, StringComparison.Ordinal);
-            Assert.Contains("'$(RuntimeIdentifier)' == 'win-x64'", project, StringComparison.Ordinal);
-            Assert.Contains("PackageOpenCodeManagedWslSidecar", project, StringComparison.Ordinal);
-            Assert.Contains("PackagePublishedOpenCodeManagedWslSidecar", project, StringComparison.Ordinal);
-            Assert.Contains("--managed-wsl-package-only", project, StringComparison.Ordinal);
-            Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", project, StringComparison.Ordinal);
-            Assert.Contains("OpenCodeAvaloniaManagedWslBuildDistroEnvironment", project, StringComparison.Ordinal);
-            Assert.Contains("EnvironmentVariables", project, StringComparison.Ordinal);
-            Assert.Contains("\\AUbuntu(?:-[A-Za-z0-9._-]+)?\\z", project, StringComparison.Ordinal);
-            Assert.Equal(1, project.Split("\\AUbuntu(?:-[A-Za-z0-9._-]+)?\\z", StringSplitOptions.None).Length - 1);
-            Assert.DoesNotContain("^Ubuntu-[A-Za-z0-9._-]+$", project, StringComparison.Ordinal);
-            Assert.DoesNotContain("'$(OpenCodeAvaloniaManagedWslBuildDistro)' == 'Ubuntu'", project, StringComparison.Ordinal);
-            Assert.Contains("ValidateOpenCodeManagedWslBuildDistroForBuild", project, StringComparison.Ordinal);
-            Assert.Contains("ValidateOpenCodeManagedWslBuildDistroForPublish", project, StringComparison.Ordinal);
-            Assert.DoesNotContain("OpenCodeAvaloniaManagedWslBuildDistroArg", project, StringComparison.Ordinal);
-            Assert.DoesNotContain("--managed-wsl-build-distro", project, StringComparison.Ordinal);
-            Assert.DoesNotContain("StartsWith('Ubuntu-')", project, StringComparison.Ordinal);
-            Assert.Contains("$(PublishDir).", project, StringComparison.Ordinal);
-            Assert.Contains("$(TargetDir).", project, StringComparison.Ordinal);
+            var host = File.ReadAllText(Path.Combine(ResolveRepoRoot(), relativePath));
+            Assert.Contains(@"<Import Project=""..\OpenCodeAvalonia.Sidecar.targets"" />", host);
         }
+
+        var project = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "samples", "OpenCodeAvalonia.Sidecar.targets"));
+        Assert.Contains("OpenCodeAvaloniaPackageManagedWslSidecar", project, StringComparison.Ordinal);
+        Assert.Contains("'$(RuntimeIdentifier)' == 'win-x64'", project, StringComparison.Ordinal);
+        Assert.Contains("PackageOpenCodeManagedWslSidecar", project, StringComparison.Ordinal);
+        Assert.Contains("PackagePublishedOpenCodeManagedWslSidecar", project, StringComparison.Ordinal);
+        Assert.Contains("--managed-wsl-package-only", project, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO", project, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeAvaloniaManagedWslBuildDistroEnvironment", project, StringComparison.Ordinal);
+        Assert.Contains("EnvironmentVariables", project, StringComparison.Ordinal);
+        Assert.Equal(1, project.Split("\\AUbuntu(?:-[A-Za-z0-9._-]+)?\\z", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("^Ubuntu-[A-Za-z0-9._-]+$", project, StringComparison.Ordinal);
+        Assert.DoesNotContain("'$(OpenCodeAvaloniaManagedWslBuildDistro)' == 'Ubuntu'", project, StringComparison.Ordinal);
+        Assert.Contains("ValidateOpenCodeManagedWslBuildDistroForBuild", project, StringComparison.Ordinal);
+        Assert.Contains("ValidateOpenCodeManagedWslBuildDistroForPublish", project, StringComparison.Ordinal);
+        Assert.DoesNotContain("OpenCodeAvaloniaManagedWslBuildDistroArg", project, StringComparison.Ordinal);
+        Assert.DoesNotContain("--managed-wsl-build-distro", project, StringComparison.Ordinal);
+        Assert.DoesNotContain("StartsWith('Ubuntu-')", project, StringComparison.Ordinal);
+        Assert.Contains("$(PublishDir).", project, StringComparison.Ordinal);
+        Assert.Contains("$(TargetDir).", project, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -2073,16 +2078,6 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.DoesNotContain("^Ubuntu-[A-Za-z0-9._-]+$", source, StringComparison.Ordinal);
         }
 
-        foreach (var path in new[]
-                 {
-                     Path.Combine(repoRoot, "samples", "OpenCodeAvalonia.DebugHost", "OpenCodeAvalonia.DebugHost.csproj"),
-                     Path.Combine(repoRoot, "samples", "OpenCodeAvalonia.ZellijSampleHost", "OpenCodeAvalonia.ZellijSampleHost.csproj"),
-                 })
-        {
-            var source = File.ReadAllText(path);
-            Assert.Contains("\\AUbuntu(?:-[A-Za-z0-9._-]+)?\\z", source, StringComparison.Ordinal);
-            Assert.DoesNotContain("'$(OpenCodeAvaloniaManagedWslBuildDistro)' == 'Ubuntu'", source, StringComparison.Ordinal);
-        }
     }
 
     [Fact]
