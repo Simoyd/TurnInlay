@@ -5,6 +5,9 @@ namespace OpenCodeAvalonia.Runtime;
 
 internal static class NativeJson
 {
+    public static bool IsCatalogUpdate(string type) =>
+        type is "provider.updated" or "model.updated" or "agent.updated" or "command.updated" or "skill.updated";
+
     public static string? String(JsonNode? node, string key) => node is JsonObject obj && obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
     public static long? Number(JsonNode? node, string key)
     {

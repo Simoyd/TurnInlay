@@ -32,13 +32,16 @@ public sealed class NativeResponsivenessTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fixture = new NativeSessionFixture();
         fixture.Transcript = NativeWire.Transcript(1, NativeWire.Entry(1, NativeWire.Assistant("msg_live", "")));
+        fixture.Transcript["current"]![0]!["message"]!["content"] = new JsonArray();
         await using var session = fixture.Session(); await session.InitializeAsync(deadline.Token);
+        var data = NativeWire.Data("msg_live"); data["ordinal"] = 0;
+        await SendAsync(session, fixture, NativeWire.Event("session.text.started", data, 2), deadline.Token);
         var capabilities = session.Capabilities; var approvalHistory = session.ApprovalHistory;
         var tools = session.ToolActivities; var children = session.ChildTaskLifecycles;
         var pending = session.PendingInputs;
         var change = new TaskCompletionSource<OpenCodeSessionChangeKind>(TaskCreationOptions.RunContinuationsAsynchronously);
         session.Changed += (_, args) => change.TrySetResult(args.Kind);
-        var data = NativeWire.Data("msg_live"); data["ordinal"] = 0; data["delta"] = "next";
+        data["delta"] = "next";
         fixture.Events.Send(NativeWire.Event("session.text.delta", data));
         Assert.Equal(OpenCodeSessionChangeKind.Transcript, await change.Task.WaitAsync(deadline.Token));
         Assert.Equal("next", Assert.Single(NativeArtifactTests.Texts(session.Messages)));
@@ -139,6 +142,7 @@ public sealed class NativeResponsivenessTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fixture = new NativeSessionFixture();
         var message = NativeWire.Assistant("msg_live", "");
+        message["content"] = new JsonArray();
         message["content"]!.AsArray().Add(NativeWire.Json("""{"type":"tool","id":"call_read","name":"read","time":{"created":1},"state":{"status":"running","input":{}}}"""));
         fixture.Transcript = NativeWire.Transcript(1, NativeWire.Entry(1, message));
         await using var session = fixture.Session(); await session.InitializeAsync(deadline.Token);
@@ -159,7 +163,9 @@ public sealed class NativeResponsivenessTests
                 if (type == "session.tool.failed") data["error"] = new JsonObject { ["type"] = "unknown", ["message"] = "failed" };
                 await SendAsync(session, fixture, NativeWire.Event(type, data, type.EndsWith("progress") ? null : type.EndsWith("success") ? 2 : 3), deadline.Token);
             }
-            var delta = NativeWire.Data("msg_live"); delta["ordinal"] = 0; delta["delta"] = "after tools";
+            var delta = NativeWire.Data("msg_live"); delta["ordinal"] = 0;
+            await SendAsync(session, fixture, NativeWire.Event("session.text.started", delta, 4), deadline.Token);
+            delta["delta"] = "after tools";
             await SendAsync(session, fixture, NativeWire.Event("session.text.delta", delta), deadline.Token);
             Assert.Equal("after tools", Assert.Single(NativeArtifactTests.Texts(session.Messages)));
             Assert.Equal(backgroundReads, fixture.Requests.Count(request => request.Path.EndsWith("/background")));

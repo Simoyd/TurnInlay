@@ -142,21 +142,18 @@ public sealed partial class OpenCodeRuntimeSession
                     child is null ? "no-verified-invocation-in-current-presentation" : "native-invocation-verified");
             }).ToArray();
     }
-    internal OpenCodeRuntimePermissionDebugProjection ExportPermissionDebugProjection(string? requestId, string? sessionId, int historyLimit = 80)
+    internal OpenCodeRuntimePermissionDebugProjection ExportPermissionDebugProjection(string? sessionId)
     {
         lock (_sync)
         {
-            var events = _diagnostics.Where(e => e.EventType is "permission.asked" or "permission.replied").TakeLast(Math.Clamp(historyLimit, 0, 1000)).ToArray();
+            var events = _diagnostics.Where(e => e.EventType is "permission.asked" or "permission.replied").TakeLast(80).ToArray();
             var requests = _native.Permissions.Values.Concat(_childReceipts.Values.SelectMany(receipt => receipt.Permissions))
-                .Where(p => String(p, "sessionID") == sessionId).ToArray();
-            var counts = requests.Select(p => new OpenCodeRuntimePermissionDebugIdCount(String(p, "id")!, 1)).ToArray();
+                .Where(p => String(p, "sessionID") == sessionId).Select(p => String(p, "id")!).ToArray();
             var tasks = NativeChildTasks().Where(task => String(task.Origin, "childSessionID") == sessionId).ToArray();
             var routed = tasks.Count(task => _childReceipts.TryGetValue(task.Key, out var receipt) && CanRoute(task, receipt.Data));
-            return new(events.Length, events.LastOrDefault()?.EventType, events.LastOrDefault()?.Action, false, false, events.Length > 0,
-                _baselineEvents is null && SessionId.Length > 0, requests.Any(p => String(p, "id") == requestId), requests.Count(p => String(p, "id") == requestId),
-                requests.Length, RoutedPendingApproval is null ? 0 : 1, RoutedPendingApproval?.RequestId == requestId,
-                "native-current-invocation", requests.Length, counts, [], [],
-                new(sessionId, tasks.Length, routed, routed, []), new("native-event-driven-read-model", null, null, null, null, routed > 0, 0), []);
+            return new(events.Length, events.LastOrDefault()?.EventType, events.LastOrDefault()?.Action,
+                _baselineEvents is null && SessionId.Length > 0, requests, tasks.Length, routed,
+                RoutedPendingApproval?.SessionId, RoutedPendingApproval?.RequestId);
         }
     }
 }

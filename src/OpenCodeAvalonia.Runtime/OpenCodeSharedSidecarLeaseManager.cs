@@ -60,7 +60,6 @@ internal sealed record OpenCodeSidecarLaunchResolutionKey(
     string Hostname,
     int Port,
     bool PureMode,
-    string DevSourceWorkspacePath,
     string RuntimeAssetRoot,
     string LaunchEnvironmentFingerprint,
     string SidecarEnvironmentRoot = "",
@@ -85,8 +84,6 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
         Uri endpoint,
         Func<ValueTask> release,
         OpenCodeGlobalEventHub? globalEventHub = null,
-        OpenCodeRuntimeBootstrapCache? bootstrapCache = null,
-        OpenCodeSlowLaneLimiter? slowLaneLimiter = null,
         OpenCodeSidecarConnectionCredentials? credentials = null,
         OpenCodeRuntimeDiagnosticSidecarProvenance? provenance = null,
         Func<bool>? isRunning = null)
@@ -94,8 +91,6 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
         Endpoint = endpoint;
         _release = release;
         GlobalEventHub = globalEventHub;
-        BootstrapCache = bootstrapCache;
-        SlowLaneLimiter = slowLaneLimiter ?? new OpenCodeSlowLaneLimiter();
         Credentials = credentials;
         Provenance = provenance;
         IsRunning = isRunning ?? (() => true);
@@ -104,10 +99,6 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
     public Uri Endpoint { get; }
 
     internal OpenCodeGlobalEventHub? GlobalEventHub { get; }
-
-    internal OpenCodeRuntimeBootstrapCache? BootstrapCache { get; }
-
-    internal OpenCodeSlowLaneLimiter SlowLaneLimiter { get; }
 
     internal OpenCodeSidecarConnectionCredentials? Credentials { get; }
 
@@ -163,11 +154,9 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         var normalizedRequest = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request);
         var failureBucket = CreateTargetBucket(normalizedRequest);
         ThrowIfStartupFailureLatched(failureBucket);
-        var normalizedWorkspacePath = NormalizeWorkspacePath(normalizedRequest.NormalizedWorkspacePath);
         ThrowIfDeadManagedWslEntryLatchedBeforeLaunchResolution(failureBucket);
-        var launch = await AcquireLaunchAsync(normalizedRequest, normalizedWorkspacePath, cancellationToken).ConfigureAwait(false);
+        var launch = await AcquireLaunchAsync(normalizedRequest, cancellationToken).ConfigureAwait(false);
         LeaseEntry? entry = null;
-        WorkspaceLeaseState? workspaceState = null;
         InvalidOperationException? postReadinessRunnerFailure = null;
         lock (_sync)
         {
@@ -197,15 +186,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
                 _entries[launch.LeaseKey] = entry;
             }
 
-            if (postReadinessRunnerFailure is not null)
-            {
-                workspaceState = null!;
-            }
-            else
-            {
-                entry!.RefCount++;
-                workspaceState = entry.AcquireWorkspace(normalizedWorkspacePath);
-            }
+            if (entry is not null) entry.RefCount++;
         }
 
         if (postReadinessRunnerFailure is not null)
@@ -214,7 +195,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             throw latchedStartupFailure ?? postReadinessRunnerFailure;
         }
 
-        if (entry is null || workspaceState is null)
+        if (entry is null)
         {
             throw new InvalidOperationException("Failed to acquire an OpenCode sidecar lease entry.");
         }
@@ -226,7 +207,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         }
         catch
         {
-            await ReleaseAsync(entry, workspaceState).ConfigureAwait(false);
+            await ReleaseAsync(entry).ConfigureAwait(false);
             throw;
         }
 
@@ -241,7 +222,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
         if (latchedFailure is not null)
         {
-            await ReleaseAsync(entry, workspaceState).ConfigureAwait(false);
+            await ReleaseAsync(entry).ConfigureAwait(false);
             throw latchedFailure;
         }
 
@@ -249,7 +230,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         {
             var startupFailure = new InvalidOperationException("The shared OpenCode sidecar process exited before it could be leased.");
             var latchedStartupFailure = TryLatchStartupFailure(failureBucket, "process readiness", startupFailure);
-            await ReleaseAsync(entry, workspaceState).ConfigureAwait(false);
+            await ReleaseAsync(entry).ConfigureAwait(false);
             throw latchedStartupFailure ?? startupFailure;
         }
 
@@ -261,10 +242,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
         return new OpenCodeSidecarLease(
             process.Endpoint,
-            () => ReleaseAsync(entry, workspaceState),
+            () => ReleaseAsync(entry),
             globalEventHub,
-            workspaceState.BootstrapCache,
-            entry.SlowLaneLimiter,
             entry.Credentials,
             entry.Provenance,
             () => process.IsRunning);
@@ -272,10 +251,18 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
     private async Task<OpenCodeSidecarLaunch> AcquireLaunchAsync(
         OpenCodeSidecarLeaseRequest request,
-        string normalizedWorkspacePath,
         CancellationToken cancellationToken)
     {
-        var key = CreateLaunchResolutionKey(request, normalizedWorkspacePath);
+        var key = new OpenCodeSidecarLaunchResolutionKey(
+            CreateTargetBucket(request),
+            request.Hostname.Trim().ToLowerInvariant(),
+            request.Port,
+            request.PureMode,
+            Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT") ?? string.Empty,
+            OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint(),
+            NormalizeSidecarEnvironmentRoot(request),
+            NormalizeManagedWslStateScope(request.ManagedWslStateScope),
+            request.NativeApiConnect);
         LaunchResolutionEntry entry;
         lock (_sync)
         {
@@ -545,7 +532,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         return exception.InnerException is not null && ContainsOperationCanceledException(exception.InnerException);
     }
 
-    private async ValueTask ReleaseAsync(LeaseEntry entry, WorkspaceLeaseState workspaceState)
+    private async ValueTask ReleaseAsync(LeaseEntry entry)
     {
         IOpenCodeServerProcess? processToDispose = null;
         OpenCodeGlobalEventHub? hubToDispose = null;
@@ -556,8 +543,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             {
                 entry.RefCount--;
             }
-
-            entry.ReleaseWorkspace(workspaceState);
 
             if (entry.RefCount != 0)
             {
@@ -615,38 +600,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         {
             entry.Cancellation.Dispose();
         }
-    }
-
-    private static string NormalizeWorkspacePath(string path)
-    {
-        if (path.StartsWith('/'))
-        {
-            return NormalizeLinuxWorkspacePath(path);
-        }
-
-        return Path.GetFullPath(path)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-    }
-
-    private static string NormalizeLinuxWorkspacePath(string path)
-    {
-        var normalized = path.Trim();
-        return normalized == "/" ? normalized : normalized.TrimEnd('/');
-    }
-
-    private static OpenCodeSidecarLaunchResolutionKey CreateLaunchResolutionKey(OpenCodeSidecarLeaseRequest request, string normalizedWorkspacePath)
-    {
-        return new OpenCodeSidecarLaunchResolutionKey(
-            CreateTargetBucket(request),
-            request.Hostname.Trim().ToLowerInvariant(),
-            request.Port,
-            request.PureMode,
-            string.Empty,
-            Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT") ?? string.Empty,
-            OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint(),
-            NormalizeSidecarEnvironmentRoot(request),
-            NormalizeManagedWslStateScope(request.ManagedWslStateScope),
-            request.NativeApiConnect);
     }
 
     internal static OpenCodeSidecarTargetLeaseBucket CreateTargetBucket(OpenCodeSidecarLeaseRequest request)
@@ -745,8 +698,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
     private sealed class LeaseEntry(OpenCodeSidecarLeaseKey key, OpenCodeSidecarConnectionCredentials? credentials, OpenCodeRuntimeDiagnosticSidecarProvenance provenance)
     {
-        private readonly Dictionary<string, WorkspaceLeaseState> _workspaces = new(CreateWorkspaceStateComparer(key.TargetBucket));
-
         public OpenCodeSidecarLeaseKey Key { get; } = key;
 
         public OpenCodeSidecarConnectionCredentials? Credentials { get; } = credentials;
@@ -761,8 +712,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
         public OpenCodeGlobalEventHub? GlobalEventHub { get; set; }
 
-        public OpenCodeSlowLaneLimiter SlowLaneLimiter { get; } = new();
-
         public OpenCodeGlobalEventHub GetOrCreateGlobalEventHub(Uri endpoint, Func<bool> processIsRunning)
         {
             return GlobalEventHub ??= new OpenCodeGlobalEventHub(
@@ -770,31 +719,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
                 credentials: Credentials,
                 isEndpointRunning: processIsRunning,
                 acquisitionKind: Key.TargetBucket.AcquisitionKind);
-        }
-
-        public WorkspaceLeaseState AcquireWorkspace(string normalizedWorkspacePath)
-        {
-            if (!_workspaces.TryGetValue(normalizedWorkspacePath, out var workspaceState))
-            {
-                workspaceState = new WorkspaceLeaseState(normalizedWorkspacePath);
-                _workspaces[normalizedWorkspacePath] = workspaceState;
-            }
-
-            workspaceState.RefCount++;
-            return workspaceState;
-        }
-
-        public void ReleaseWorkspace(WorkspaceLeaseState workspaceState)
-        {
-            if (workspaceState.RefCount > 0)
-            {
-                workspaceState.RefCount--;
-            }
-
-            if (workspaceState.RefCount == 0)
-            {
-                _workspaces.Remove(workspaceState.NormalizedWorkspacePath);
-            }
         }
 
         public bool CanAcquire
@@ -810,22 +734,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             }
         }
 
-        private static StringComparer CreateWorkspaceStateComparer(OpenCodeSidecarTargetLeaseBucket targetBucket)
-        {
-            return targetBucket.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
-                   || targetBucket.TargetKind == OpenCodeRuntimeTargetKind.WslDistro
-                ? StringComparer.Ordinal
-                : OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        }
-    }
-
-    private sealed class WorkspaceLeaseState(string normalizedWorkspacePath)
-    {
-        public string NormalizedWorkspacePath { get; } = normalizedWorkspacePath;
-
-        public int RefCount { get; set; }
-
-        public OpenCodeRuntimeBootstrapCache BootstrapCache { get; } = new();
     }
 }
 

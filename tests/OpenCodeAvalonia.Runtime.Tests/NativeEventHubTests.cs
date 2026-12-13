@@ -6,6 +6,38 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class NativeEventHubTests
 {
     [Fact]
+    public async Task ManagedWslCatalogInvalidationsPreserveLinuxCaseAndOnlyGlobalizeEmptyCatalogSignals()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stream = new NativeEventStream();
+        using var handler = new NativeStreamHandler(stream);
+        stream.Send(NativeWire.Event("server.connected", new(), directory: null));
+        await using var hub = new OpenCodeGlobalEventHub(new("http://127.0.0.1:1234"), _ => new(handler, false),
+            acquisitionKind: OpenCodeRuntimeAcquisitionKind.ManagedWsl);
+        var upper = new ConcurrentQueue<string>();
+        var lower = new ConcurrentQueue<string>();
+        var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Record(ConcurrentQueue<string> target, JsonObject envelope)
+        {
+            var type = envelope["type"]!.GetValue<string>();
+            target.Enqueue(type);
+            if (type == "skill.updated" && target == lower) barrier.TrySetResult();
+            return Task.CompletedTask;
+        }
+        await using var a = await hub.SubscribeAsync("/home/User/repo", null, (e, _) => Record(upper, e), timeout.Token);
+        await using var b = await hub.SubscribeAsync("/home/user/repo", null, (e, _) => Record(lower, e), timeout.Token);
+        stream.Send(NativeWire.Event("agent.updated", new(), directory: "/home/User/repo"));
+        stream.Send(NativeWire.Event("permission.asked", NativeWire.Data(), directory: null));
+        stream.Send(NativeWire.Event("agent.updated", NativeWire.Data(), directory: null));
+        stream.Send(NativeWire.Event("command.updated", new(), directory: null));
+        stream.Send(NativeWire.Event("skill.updated", new(), directory: "/home/user/repo"));
+        await barrier.Task.WaitAsync(timeout.Token);
+        await a.DrainAsync(timeout.Token);
+        Assert.Equal(new[] { "agent.updated", "command.updated" }, upper);
+        Assert.Equal(new[] { "command.updated", "skill.updated" }, lower);
+    }
+
+    [Fact]
     public async Task LocatedDestinationEventsReachOnlyExactSessionAndVerifiedChildren()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

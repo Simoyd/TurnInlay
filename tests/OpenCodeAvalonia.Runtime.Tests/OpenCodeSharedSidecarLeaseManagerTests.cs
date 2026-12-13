@@ -306,7 +306,7 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
     }
 
     [Fact]
-    public async Task ManagedWslWorkspaceLeaseStateIsLinuxCaseSensitive()
+    public async Task ManagedWslWorkspacesShareTheProcessAndEventHub()
     {
         var originalDevSourceLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
         var factory = new FakeSidecarProcessFactory();
@@ -322,7 +322,8 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
 
             Assert.Equal(1, factory.StartCount);
             Assert.Equal(1, manager.ActiveEntryCount);
-            Assert.NotSame(upperCaseLease.BootstrapCache, lowerCaseLease.BootstrapCache);
+            Assert.NotNull(upperCaseLease.GlobalEventHub);
+            Assert.Same(upperCaseLease.GlobalEventHub, lowerCaseLease.GlobalEventHub);
         }
         finally
         {

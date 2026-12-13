@@ -303,6 +303,25 @@ public sealed class NativeProjectionTests
     }
 
     [Fact]
+    public void MidStreamAttachWaitsForCompletePartRatherThanShowingOnlyItsTail()
+    {
+        var message = NativeWire.Assistant("msg_live", "");
+        message["content"]!.AsArray().Add(NativeWire.Json("""{"type":"reasoning","text":"","time":{"created":1}}"""));
+        var state = State(2, NativeWire.Entry(1, message));
+        var data = NativeWire.Data("msg_live");
+        data["ordinal"] = 0;
+        data["delta"] = "tail";
+        foreach (var kind in new[] { "text", "reasoning" })
+            state.Apply(NativeWire.Event($"session.{kind}.delta", data));
+        Assert.All(state.Messages["msg_live"]["content"]!.AsArray(), part => Assert.Equal("", part!["text"]!.GetValue<string>()));
+        data.Remove("delta");
+        data["text"] = "prefix and tail";
+        state.Apply(NativeWire.Event("session.text.ended", data, 3));
+        state.Apply(NativeWire.Event("session.reasoning.ended", data, 4));
+        Assert.All(state.Messages["msg_live"]["content"]!.AsArray(), part => Assert.Equal("prefix and tail", part!["text"]!.GetValue<string>()));
+    }
+
+    [Fact]
     public void BaselineCoveredEventsAndLateDeltasDoNotDuplicateCompleteTextAndSequenceOwnsOrder()
     {
         var state = State(12, NativeWire.Entry(10, NativeWire.Assistant("msg_a", "complete")),

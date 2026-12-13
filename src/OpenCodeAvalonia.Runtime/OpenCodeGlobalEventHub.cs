@@ -37,7 +37,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         _endpoint = endpoint;
         _clientFactory = httpClientFactory;
         _credentials = credentials;
-        _directories = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
+        _directories = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.For(acquisitionKind);
         _isEndpointRunning = isEndpointRunning;
         _acceptCompleteSelectedEvents = acquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid;
     }
@@ -154,8 +154,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     {
                         if (subscriber.SessionId is null)
                         {
-                            // Workspace catalogs remain location scoped, never process wildcards.
-                            if (directory is null || !_directories.AreEquivalent(subscriber.Directory, directory)) continue;
+                            // Only body-free catalog invalidations can be global. Never
+                            // forward locationless session facts to a workspace observer.
+                            if (directory is null
+                                ? envelope["location"] is not null || body.AsObject().Count != 0 || !NativeJson.IsCatalogUpdate(type)
+                                : !_directories.AreEquivalent(subscriber.Directory, directory)) continue;
                         }
                         // Session identity survives a move. Filtering its destination events by
                         // the lagging consumer's directory would silently drop them before adoption.

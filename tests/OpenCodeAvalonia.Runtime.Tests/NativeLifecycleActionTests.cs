@@ -238,6 +238,16 @@ public sealed class NativeLifecycleActionTests
         Assert.Equal(2, fixture.Requests.Count(r => r.Path.EndsWith("/transcript")));
         Assert.DoesNotContain(fixture.Requests, r => r.Path.Contains("/global/event"));
         Assert.DoesNotContain("pre-gap body", NativeArtifactTests.Texts(session.Messages));
+        var fragment = NativeWire.Data("msg_recovered");
+        fragment["ordinal"] = 0;
+        fragment["delta"] = "gap";
+        await NativeArtifactTests.UntilAsync(session, () => session.Title == "post-reconnect", () =>
+        {
+            fixture.Events.Send(NativeWire.Event("session.text.delta", fragment));
+            fixture.Events.Send(NativeWire.Event("session.renamed", new() { ["sessionID"] = NativeWire.Session, ["title"] = "post-reconnect" }, 11));
+            return Task.CompletedTask;
+        }, deadline.Token);
+        Assert.Equal("authoritative after gap", Assert.Single(NativeArtifactTests.Texts(session.Messages)));
         await session.SubmitAsync("writes reopen only after reconciliation", deadline.Token);
         Assert.Single(fixture.Requests, r => r.Path.EndsWith("/prompt"));
     }

@@ -50,7 +50,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     private long _generation;
     private long _locationGeneration;
     private long _diagnosticSequence;
-    private OpenCodeRuntimeBootstrapFacts _bootstrap = OpenCodeRuntimeBootstrapFacts.Empty;
+    internal sealed record Catalog(
+        IReadOnlyList<OpenCodeModelOption> Models,
+        OpenCodeModelSelection? DefaultModel,
+        IReadOnlyList<OpenCodeAgentOption> Agents,
+        IReadOnlyList<OpenCodeCommandOption> Commands,
+        IReadOnlyList<OpenCodeSkillOption> Skills);
+
+    internal Catalog RuntimeBootstrapFacts { get; private set; } = new([], null, [], [], []);
 
     public OpenCodeRuntimeSession(OpenCodeRuntimeConfiguration configuration) : this(configuration, null, null) { }
     public OpenCodeRuntimeSession(OpenCodeRuntimeConfiguration configuration, string? storageRoot, OpenCodePersistenceOptions? persistenceOptions)
@@ -67,8 +74,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         _persistence = persistenceOptions ?? OpenCodePersistenceOptions.Disabled;
         _leaseProvider = sidecarLeaseProvider ?? OpenCodeSharedSidecarLeaseManager.Shared;
         _clientFactory = httpClientFactory;
-        _directories = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
         AcquisitionKind = configuration.ServerEndpoint is not null ? OpenCodeRuntimeAcquisitionKind.ExternalEndpoint : configuration.AcquisitionKind;
+        _directories = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.For(AcquisitionKind);
         if (configuration.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl && configuration.ServerEndpoint is not null)
             throw new ArgumentException("Managed WSL endpoint ownership belongs to Runtime.", nameof(configuration));
         if (AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint && configuration.ServerEndpoint is null && httpClient is null)
@@ -120,7 +127,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     public OpenCodeQuestionRequest? PendingQuestion { get; private set; }
     public IReadOnlyList<OpenCodeApprovalHistoryRecord> ApprovalHistory { get; private set; } = [];
     public OpenCodeSessionCapabilities Capabilities { get; private set; } = OpenCodeSessionCapabilities.Empty;
-    internal OpenCodeRuntimeBootstrapFacts RuntimeBootstrapFacts => _bootstrap;
     internal OpenCodeRuntimeAcquisitionKind AcquisitionKind { get; }
     internal OpenCodeRuntimeExecutionTarget ExecutionTarget { get; }
 
@@ -433,9 +439,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     private async Task HandleCatalogEventAsync(JsonObject envelope, CancellationToken cancellationToken)
     {
         var type = String(envelope, "type")!;
-        // The catalog lane may still contain old-location notifications after a move.
-        if (!_directories.AreEquivalent(ReadDirectory(envelope["location"]), _directory)) return;
-        if (type is "provider.updated" or "model.updated" or "agent.updated" or "command.updated" or "skill.updated")
+        // A deferred plugin registration can invalidate catalogs without a Location.
+        // Read only our own current Location, retiring queued notifications from a former one.
+        if (envelope["location"] is { } location && !_directories.AreEquivalent(ReadDirectory(location), _directory)) return;
+        if (IsCatalogUpdate(type))
             await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
         if (type is "session.created" or "session.deleted" or "session.renamed" or "session.archived" or "session.unarchived")
         {
@@ -603,9 +610,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
 
     private void PublishCapabilities()
     {
-        _model = Model(_native.Info["model"]) ?? _model ?? _bootstrap.DefaultModel;
+        var catalog = RuntimeBootstrapFacts;
+        _model = Model(_native.Info["model"]) ?? _model ?? catalog.DefaultModel;
         _agent = String(_native.Info, "agent") ?? _agent;
-        var selected = _bootstrap.Models.FirstOrDefault(m => m.ProviderId == _model?.ProviderId && m.ModelId == _model?.ModelId);
+        var selected = catalog.Models.FirstOrDefault(m => m.ProviderId == _model?.ProviderId && m.ModelId == _model?.ModelId);
         var sources = DeliveredActionSources();
         var actions = new[] { OpenCodeRuntimeActionKind.Compact, OpenCodeRuntimeActionKind.Undo, OpenCodeRuntimeActionKind.Redo, OpenCodeRuntimeActionKind.Fork }
             .Select(kind => new OpenCodeRuntimeActionOption(kind, kind.ToString())
@@ -626,8 +634,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported, SessionCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
             CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Supported, StagedContextRouteState = OpenCodeRuntimeRouteSupport.Supported,
             VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Supported, TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
-            AvailableModels = _bootstrap.Models, CurrentModel = _model, CurrentVariant = _model?.Variant, AvailableVariants = selected?.Variants ?? [],
-            AvailableAgents = _bootstrap.Agents, CurrentAgent = _agent, AvailableCommands = _bootstrap.Commands, AvailableSkills = _bootstrap.Skills, RuntimeActions = actions,
+            AvailableModels = catalog.Models, CurrentModel = _model, CurrentVariant = _model?.Variant, AvailableVariants = selected?.Variants ?? [],
+            AvailableAgents = catalog.Agents, CurrentAgent = _agent, AvailableCommands = catalog.Commands, AvailableSkills = catalog.Skills, RuntimeActions = actions,
         };
     }
 

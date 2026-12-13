@@ -1,14 +1,20 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Runtime;
 
 internal sealed class OpenCodeWorkspaceIdentityComparer
 {
-    public static OpenCodeWorkspaceIdentityComparer Default { get; } = new(
+    private static readonly OpenCodeWorkspaceIdentityComparer Default = new(
         OperatingSystem.IsWindows(),
         OpenCodeWindowsMappedDriveResolver.TryResolveMappedDriveRoot);
+    private static readonly OpenCodeWorkspaceIdentityComparer Linux = new(OperatingSystem.IsWindows()) { LinuxPaths = true };
+    private bool LinuxPaths { get; init; }
+
+    public static OpenCodeWorkspaceIdentityComparer For(OpenCodeRuntimeAcquisitionKind acquisitionKind) =>
+        acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl ? Linux : Default;
 
     private readonly bool _enableWindowsMappedDriveAliases;
     private readonly Func<string, string?> _mappedDriveRootResolver;
@@ -40,6 +46,11 @@ internal sealed class OpenCodeWorkspaceIdentityComparer
 
     public bool AreEquivalent(string left, string right)
     {
+        // Managed execution directories are POSIX, even on a Windows host.
+        // Snapshot workspace identities can instead be host paths (drive or UNC).
+        if (LinuxPaths && (left.StartsWith('/') || right.StartsWith('/')))
+            return left.StartsWith('/') && right.StartsWith('/')
+                && string.Equals(left.TrimEnd('/'), right.TrimEnd('/'), StringComparison.Ordinal);
         var normalizedLeft = NormalizePath(left);
         var normalizedRight = NormalizePath(right);
         var comparison = _enableWindowsMappedDriveAliases

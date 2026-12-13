@@ -41,57 +41,25 @@ public partial class OpenCodeControl
             return new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(false, "runtime-diagnostics-unavailable-for-session-type");
         }
 
-        var projection = runtimeSession.ExportPermissionDebugProjection(targetRequest.RequestId, targetRequest.SessionId, historyLimit: 80);
+        var projection = runtimeSession.ExportPermissionDebugProjection(targetRequest.SessionId);
+        var ids = projection.PendingRequestIds;
+        var matches = ids.Count(id => id == targetRequest.RequestId);
         return new OpenCodePermissionDebugInfoEventRefreshStatusSnapshot(
             true,
             RecentRelevantEventCount: projection.RecentRelevantEventCount,
             LastRelevantEventType: projection.LastRelevantEventType,
             LastRelevantEventAction: projection.LastRelevantEventAction,
-            ChildOperatorEventObserved: projection.ChildOperatorEventObserved,
-            ChildOperatorRepairQueued: projection.ChildOperatorRepairQueued,
-            SameDirectoryGlobalHubCandidateObserved: projection.SameDirectoryGlobalHubCandidateObserved,
-            PermissionRouteObserved: projection.PermissionRouteObserved,
-            PermissionRouteContainedTarget: projection.PermissionRouteContainedTarget,
-            PermissionRouteTargetPresenceCount: projection.PermissionRouteTargetPresenceCount,
-            PermissionRouteRequestCount: projection.PermissionRouteRequestCount,
-            RoutedSelectedRequestCount: projection.RoutedSelectedRequestCount,
-            RoutedSelectedContainedTarget: projection.RoutedSelectedContainedTarget,
-            LatestPermissionRouteApplyStatus: projection.LatestPermissionRouteApplyStatus,
-            TargetSessionRequestCount: projection.TargetSessionRequestCount,
-            TargetSessionRequestIdCounts: projection.TargetSessionRequestIdCounts
-                .Select(static count => new OpenCodePermissionDebugInfoIdCount(count.Id, count.Count))
-                .ToArray(),
-            DuplicateRequestIdCounts: projection.DuplicateRequestIdCounts
-                .Select(static count => new OpenCodePermissionDebugInfoIdCount(count.Id, count.Count))
-                .ToArray(),
-            DuplicateSessionIdCounts: projection.DuplicateSessionIdCounts
-                .Select(static count => new OpenCodePermissionDebugInfoIdCount(count.Id, count.Count))
-                .ToArray(),
-            TargetSafeTask: new OpenCodePermissionDebugInfoSafeTaskSnapshot(
-                projection.TargetSafeTask.TargetSessionId,
-                projection.TargetSafeTask.CandidateCount,
-                projection.TargetSafeTask.SafeCandidateCount,
-                projection.TargetSafeTask.SelectedSafeTaskCount,
-                projection.TargetSafeTask.RejectionReasonCounts
-                    .Select(static count => new OpenCodePermissionDebugInfoIdCount(count.Id, count.Count))
-                    .ToArray()),
-            ChildOperatorRepair: new OpenCodePermissionDebugInfoChildOperatorRepairSnapshot(
-                projection.ChildOperatorRepair.State,
-                projection.ChildOperatorRepair.LatestSource,
-                projection.ChildOperatorRepair.LatestRoutePlan,
-                projection.ChildOperatorRepair.LatestSelectedRoutes,
-                projection.ChildOperatorRepair.LatestStatus,
-                projection.ChildOperatorRepair.LatestSelectedRoutesIncludedChildren,
-                projection.ChildOperatorRepair.LatestCoalescedCount),
-            RecentRefreshes: projection.RecentRefreshes
-                .Select(static refresh => new OpenCodePermissionDebugInfoRefreshSummary(
-                    refresh.Source,
-                    refresh.RoutePlan,
-                    refresh.SelectedRoutes,
-                    refresh.Status,
-                    refresh.DurationMs,
-                    refresh.PermissionRouteItemCount))
-                .ToArray());
+            PermissionRouteObserved: projection.HasBaseline,
+            PermissionRouteContainedTarget: matches != 0,
+            PermissionRouteTargetPresenceCount: matches,
+            PermissionRouteRequestCount: ids.Length,
+            RoutedSelectedRequestCount: projection.SelectedRequestId is null ? 0 : 1,
+            RoutedSelectedContainedTarget: projection.SelectedSessionId == targetRequest.SessionId
+                && projection.SelectedRequestId == targetRequest.RequestId,
+            LatestPermissionRouteApplyStatus: "native-current-invocation",
+            TargetSessionRequestCount: ids.Length,
+            TargetSessionRequestIdCounts: ids.Select(id => new OpenCodePermissionDebugInfoIdCount(id, 1)).ToArray(),
+            TargetSafeTask: new(targetRequest.SessionId, projection.CandidateCount, projection.RoutableCount, projection.RoutableCount));
     }
 
     private static string? NormalizeId(string? value)

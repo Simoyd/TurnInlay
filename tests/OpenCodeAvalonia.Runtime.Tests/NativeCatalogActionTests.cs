@@ -93,8 +93,10 @@ public sealed class NativeCatalogActionTests
         Assert.DoesNotContain("PRIVATE_", visible);
     }
 
-    [Fact]
-    public async Task ColdEmptyCatalogRefreshesFromNativeUpdatesWithoutReinitializingSession()
+    [Theory]
+    [InlineData(NativeWire.Directory)]
+    [InlineData(null)]
+    public async Task ColdEmptyCatalogRefreshesFromNativeUpdatesWithoutReinitializingSession(string? directory)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fixture = new NativeSessionFixture();
@@ -112,12 +114,14 @@ public sealed class NativeCatalogActionTests
         loaded = true;
         await NativeArtifactTests.UntilAsync(session, () => session.Capabilities.AvailableModels.Any(model => model.ModelId == "variant-model"), () =>
         {
-            fixture.Events.Send(NativeWire.Event("model.updated", new()));
+            fixture.Events.Send(NativeWire.Event("model.updated", new(), directory: directory));
             return Task.CompletedTask;
         }, deadline.Token);
         Assert.Equal(NativeWire.Session, session.SessionId);
         Assert.Equal(OpenCodeSessionState.Ready, session.State);
         Assert.Single(fixture.Requests.Where(request => request.Path.EndsWith("/transcript")));
+        Assert.All(fixture.Requests.Where(request => request.Path == "/api/model"),
+            request => Assert.Contains("location[directory]=%2Fnative-fixture", request.Query));
     }
 
     [Theory]

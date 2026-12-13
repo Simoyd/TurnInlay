@@ -86,12 +86,15 @@ public sealed partial class NativeChildTests
         var handle = child.Wire.Override!;
         child.Wire.Override = (path, body) => path.EndsWith("/permission")
             ? Task.FromResult<JsonNode?>(new JsonObject { ["data"] = new JsonArray() }) : handle(path, body);
+        var before = child.Wire.Requests.Count;
         await NativeArtifactTests.UntilAsync(session, () => session.RoutedPendingApproval is null, () =>
         {
             child.Wire.Events.Send(NativeWire.Event("session.background.changed", new() { ["sessionID"] = NativeWire.Session }, directory: null));
             return Task.CompletedTask;
         }, deadline.Token);
         Assert.Equal(OpenCodeBackgroundActivityState.Running, Assert.Single(session.BackgroundActivities).State);
+        Assert.DoesNotContain(child.Wire.Requests.Skip(before), request => request.Path.Contains("/subagent/"));
+        Assert.Contains(child.Wire.Requests.Skip(before), request => request.Path.EndsWith("/permission"));
     }
 
     [Fact]
@@ -158,7 +161,7 @@ public sealed partial class NativeChildTests
         var hold = false;
         child.Wire.Override = async (path, body) =>
         {
-            if (hold && path.EndsWith("/subagent/msg_parent/call_parent"))
+            if (hold && path == "/api/session/ses_child")
             {
                 entered.TrySetResult();
                 await release.Task.WaitAsync(deadline.Token);

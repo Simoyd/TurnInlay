@@ -121,40 +121,52 @@ public sealed partial class OpenCodeRuntimeSession
         await _childReads.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            NativeChildTask[] tasks;
+            var tasks = new List<(NativeChildTask Task, JsonObject? Snapshot)>();
             string parentId;
             long selection;
+            Dictionary<OpenCodeSessionBoundTaskKey, NativeChildReceipt>? previous;
             lock (_sync)
             {
                 if (_disposed || generation != _generation || _baselineEvents is not null) return;
                 parentId = SessionId;
+                previous = changedBackgroundOnly ? new(_childReceipts) : null;
+                selection = _selection;
             }
             var background = refreshBackground
                 ? await RequestAsync(HttpMethod.Get, "/api/experimental/session/" + Uri.EscapeDataString(parentId) + "/background", null, token).ConfigureAwait(false) : null;
             lock (_sync)
             {
                 if (_disposed || generation != _generation || _baselineEvents is not null) return;
-                var previous = changedBackgroundOnly ? new Dictionary<OpenCodeSessionBoundTaskKey, NativeChildReceipt>(_childReceipts) : null;
                 if (background is not null) LoadBackgroundSnapshot(background, parentId);
+                if (selection != _selection) previous = null;
                 selection = _selection;
                 var allTasks = NativeChildTasks();
-                tasks = allTasks.Where(task => (childId is null || String(task.Origin, "childSessionID") == childId)
-                    && (invocation is null || task.Key == invocation)
-                    && (previous is null || !previous.TryGetValue(task.Key, out var old)
-                        || !_childReceipts.TryGetValue(task.Key, out var current) || !ReferenceEquals(old.Data, current.Data)
-                        // Permission/Form settlement need not advance the invocation receipt.
-                        // An advisory invalidation must still recheck every routable owner.
-                        || CanRoute(task, current.Data))).ToArray();
-                // Subscribe before reading child baselines; events during reads stay on the
-                // existing serial lane, including children absent from the current transcript.
-                _events?.SetRelatedSessions(allTasks.Select(task => String(task.Origin, "childSessionID")!));
-                PublishChildTasks();
+                foreach (var task in allTasks)
+                {
+                    if (childId is not null && String(task.Origin, "childSessionID") != childId
+                        || invocation is not null && task.Key != invocation) continue;
+                    JsonObject? facts = null;
+                    if (previous is not null && previous.TryGetValue(task.Key, out var old) && SameInvocation(task.Origin, old.Data["origin"])
+                        && _childReceipts.TryGetValue(task.Key, out var current))
+                    {
+                        // Permissions and forms can settle without advancing the receipt.
+                        if (ReferenceEquals(old.Data, current.Data) && !CanRoute(task, current.Data)) continue;
+                        if (_backgroundTasks.ContainsKey(task.Key)) facts = current.Data;
+                    }
+                    // Cold discoveries need a fresh receipt after subscribing below.
+                    tasks.Add((task, facts));
+                }
+                PublishChildTasks(allTasks);
             }
-            foreach (var task in tasks)
+            foreach (var (task, snapshot) in tasks)
             {
-                var response = await RequestAsync(HttpMethod.Get, ChildReceiptPath(task.Key), null, token).ConfigureAwait(false);
-                var receipt = response["data"] as JsonObject;
-                receipt?.Remove("output");
+                var receipt = snapshot;
+                if (receipt is null)
+                {
+                    var response = await RequestAsync(HttpMethod.Get, ChildReceiptPath(task.Key), null, token).ConfigureAwait(false);
+                    receipt = response["data"] as JsonObject;
+                    receipt?.Remove("output");
+                }
                 JsonObject[] permissions = [], forms = [];
                 OpenCodeApprovalHistoryRecord[] history = [];
                 if (receipt is not null && SameInvocation(task.Origin, receipt["origin"]))
@@ -180,26 +192,26 @@ public sealed partial class OpenCodeRuntimeSession
                 {
                     if (_disposed || generation != _generation) return;
                     if (selection != _selection && !_backgroundTasks.ContainsKey(task.Key) && !_native.Messages.ContainsKey(task.Key.SourceMessageId)) continue;
-                    var current = NativeChildTasks().FirstOrDefault(candidate => candidate.Key == task.Key);
+                    var currentTasks = NativeChildTasks();
+                    var current = currentTasks.FirstOrDefault(candidate => candidate.Key == task.Key);
                     if (current is null || !SameInvocation(current.Origin, task.Origin)) continue;
                     if (receipt is null || !SameInvocation(task.Origin, receipt["origin"])) _childReceipts.Remove(task.Key);
-                    else if (!_childReceipts.TryGetValue(task.Key, out var previous) || Number(receipt, "through") >= Number(previous.Data, "through"))
+                    else if (!_childReceipts.TryGetValue(task.Key, out var prior) || Number(receipt, "through") >= Number(prior.Data, "through"))
                     {
                         _childReceipts[task.Key] = new(receipt, permissions, forms, history);
                     }
-                    PublishChildTasks();
+                    PublishChildTasks(currentTasks);
                 }
             }
-            lock (_sync) if (!_disposed && generation == _generation) PublishChildTasks();
         }
         finally { _childReads.Release(); }
         Notify(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question);
     }
 
-    private void PublishChildTasks()
+    private void PublishChildTasks(NativeChildTask[]? currentTasks = null)
     {
         if (_disposed || _streamFailure is not null) { ClearChildTasks(); return; }
-        var tasks = NativeChildTasks();
+        var tasks = currentTasks ?? NativeChildTasks();
         _events?.SetRelatedSessions(tasks.Select(task => String(task.Origin, "childSessionID")!));
         foreach (var key in _childReceipts.Keys.Except(tasks.Select(task => task.Key)).ToArray()) _childReceipts.Remove(key);
         var lifecycles = new List<OpenCodeChildTaskLifecycle>();

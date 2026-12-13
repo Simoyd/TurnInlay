@@ -36,65 +36,12 @@ internal sealed record OpenCodeRuntimePermissionDebugProjection(
     int RecentRelevantEventCount,
     string? LastRelevantEventType,
     string? LastRelevantEventAction,
-    bool ChildOperatorEventObserved,
-    bool ChildOperatorRepairQueued,
-    bool SameDirectoryGlobalHubCandidateObserved,
-    bool PermissionRouteObserved,
-    bool? PermissionRouteContainedTarget,
-    int? PermissionRouteTargetPresenceCount,
-    int? PermissionRouteRequestCount,
-    int? RoutedSelectedRequestCount,
-    bool? RoutedSelectedContainedTarget,
-    string? LatestPermissionRouteApplyStatus,
-    int? TargetSessionRequestCount,
-    IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> TargetSessionRequestIdCounts,
-    IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> DuplicateRequestIdCounts,
-    IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> DuplicateSessionIdCounts,
-    OpenCodeRuntimePermissionDebugSafeTaskProjection TargetSafeTask,
-    OpenCodeRuntimePermissionDebugChildOperatorRepairProjection ChildOperatorRepair,
-    IReadOnlyList<OpenCodeRuntimePermissionDebugRefreshProjection> RecentRefreshes);
-
-internal sealed record OpenCodeRuntimePermissionDebugIdCount(string Id, int Count);
-
-internal sealed record OpenCodeRuntimePermissionDebugSafeTaskProjection(
-    string? TargetSessionId,
+    bool HasBaseline,
+    string[] PendingRequestIds,
     int CandidateCount,
-    int SafeCandidateCount,
-    int SelectedSafeTaskCount,
-    IReadOnlyList<OpenCodeRuntimePermissionDebugIdCount> RejectionReasonCounts);
-
-internal sealed record OpenCodeRuntimePermissionDebugChildOperatorRepairProjection(
-    string State,
-    string? LatestSource,
-    string? LatestRoutePlan,
-    string? LatestSelectedRoutes,
-    string? LatestStatus,
-    bool LatestSelectedRoutesIncludedChildren,
-    int LatestCoalescedCount);
-
-internal sealed record OpenCodeRuntimePermissionDebugRefreshProjection(
-    string Source,
-    string RoutePlan,
-    string SelectedRoutes,
-    string Status,
-    double? DurationMs,
-    int? PermissionRouteItemCount);
-
-internal sealed record OpenCodeRuntimePermissionRouteDiagnostic(
-    long RefreshSequence,
-    DateTimeOffset CapturedAtUtc,
-    string Source,
-    string RoutePlan,
-    string SelectedRoutes,
-    string ApplyStatus,
-    IReadOnlyList<string> RequestIds,
-    IReadOnlyList<string> RequestSessionIds,
-    IReadOnlyList<string> RoutedSelectedRequestIds,
-    IReadOnlyList<string> RoutedSelectedSessionIds,
-    IReadOnlyList<OpenCodeRuntimePermissionRouteTarget> RequestTargets,
-    IReadOnlyList<OpenCodeRuntimePermissionRouteTarget> RoutedSelectedTargets);
-
-internal sealed record OpenCodeRuntimePermissionRouteTarget(string RequestId, string SessionId);
+    int RoutableCount,
+    string? SelectedSessionId,
+    string? SelectedRequestId);
 
 internal sealed record OpenCodeRuntimeDiagnosticSidecarProvenance(
     string ArtifactKind,
@@ -115,13 +62,6 @@ internal sealed record OpenCodeRuntimeDiagnosticSidecarProvenance(
             "unknown",
             null);
 }
-
-internal sealed record OpenCodeRuntimeDiagnosticRouteSummary(
-    string Label,
-    string Status,
-    double DurationMs,
-    int? ItemCount,
-    long? ContentLength);
 
 internal sealed record OpenCodeRuntimeDiagnosticEvent(
     long Sequence,

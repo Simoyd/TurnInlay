@@ -15,8 +15,9 @@ internal sealed class OpenCodeNativeSessionState
     public Dictionary<string, JsonObject> Forms { get; } = new(StringComparer.Ordinal);
     public HashSet<string> SettledInbox { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, OpenCodeApprovalHistoryRecord> ApprovalHistory { get; } = new(StringComparer.Ordinal);
-    private readonly HashSet<JsonObject> _completeText = [];
-    private readonly HashSet<JsonObject> _completeToolInput = [];
+    // A baseline may contain an empty part or a live prefix. Ephemeral deltas
+    // have no sequence to reconcile with either, so append only after seeing start.
+    private readonly HashSet<JsonObject> _streaming = [];
     private string? _compactionId;
     public long Through { get; private set; } = -1;
     public JsonObject[] Regions { get; private set; } = [];
@@ -80,13 +81,12 @@ internal sealed class OpenCodeNativeSessionState
             if (String(item, "sessionID") != String(view["session"], "id")) throw new InvalidDataException("Native inbox session mismatch.");
         }
         _ = RequiredObjects(view["todos"]);
-        _ = ReadContextStatus(view["stagedContext"] ?? throw new InvalidDataException("Native staged context status missing."));
+        ApplyContextStatus(view["stagedContext"] ?? throw new InvalidDataException("Native staged context status missing."));
         Info = Copy(view["session"]!);
         Through = through;
         Regions = regions.Select(Copy).ToArray();
         Todos = NormalizeTodos(view["todos"]);
-        ApplyContextStatus(view["stagedContext"] ?? throw new InvalidDataException("Native staged context status missing."));
-        Messages.Clear(); Inbox.Clear(); SettledInbox.Clear(); _completeText.Clear(); _completeToolInput.Clear();
+        Messages.Clear(); Inbox.Clear(); SettledInbox.Clear(); _streaming.Clear();
         _compactionId = null;
         foreach (var entry in Objects(view["inbox"]))
         {
@@ -110,7 +110,6 @@ internal sealed class OpenCodeNativeSessionState
             Messages[id] = message;
             SettledInbox.Add(id); Inbox.Remove(id);
         }
-        MarkBaselineText();
     }
 
     public void LoadBody(JsonObject body, string sessionId)
@@ -177,16 +176,6 @@ internal sealed class OpenCodeNativeSessionState
             || Number(entry, "seq") is not (>= 0 and var seq) || seq > through
             || !ids.Add(id) || !sequences.Add(seq))
             throw new InvalidDataException("Invalid or duplicate native transcript identity/sequence.");
-    }
-
-    private void MarkBaselineText()
-    {
-        foreach (var message in Messages.Values)
-        foreach (var part in Objects(message["content"]))
-        {
-            if (String(part, "type") is "text" or "reasoning" && !string.IsNullOrEmpty(String(part, "text"))) _completeText.Add(part);
-            if (String(part, "type") == "tool" && !string.IsNullOrEmpty(String(part["state"], "input"))) _completeToolInput.Add(part);
-        }
     }
 
     public void Admit(JsonObject item)
@@ -467,21 +456,22 @@ internal sealed class OpenCodeNativeSessionState
             var ordinal = (int)(Number(data, "ordinal") ?? 0);
             // Ordinals are per fragment kind; the native content array interleaves kinds.
             var part = Objects(content).Where(p => String(p, "type") == kind).ElementAtOrDefault(ordinal);
+            if (type.EndsWith(".delta", StringComparison.Ordinal))
+            {
+                if (part is not null && _streaming.Contains(part)) part["text"] = (String(part, "text") ?? "") + String(data, "delta");
+                return;
+            }
             if (part is null)
             {
                 part = new JsonObject { ["type"] = kind, ["text"] = "" };
                 if (kind == "reasoning") part["time"] = new JsonObject { ["created"] = created };
                 content.Add(part);
             }
-            if (type.EndsWith(".delta", StringComparison.Ordinal))
-            {
-                // HTTP stores full text only at the durable end boundary, never ephemeral deltas.
-                if (!_completeText.Contains(part)) part["text"] = (String(part, "text") ?? "") + String(data, "delta");
-            }
+            if (type.EndsWith(".started", StringComparison.Ordinal)) _streaming.Add(part);
             else if (type.EndsWith(".ended", StringComparison.Ordinal))
             {
                 part["text"] = String(data, "text");
-                _completeText.Add(part);
+                _streaming.Remove(part);
                 if (kind == "reasoning") part["time"]!["completed"] = created;
             }
             return;
@@ -489,6 +479,7 @@ internal sealed class OpenCodeNativeSessionState
         if (!type.StartsWith("session.tool.", StringComparison.Ordinal)) return;
         var toolId = String(data, "id")!;
         var tool = Objects(content).LastOrDefault(p => String(p, "type") == "tool" && String(p, "id") == toolId);
+        if (type == "session.tool.input.delta" && (tool is null || !_streaming.Contains(tool))) return;
         if (tool is null)
         {
             tool = new JsonObject { ["type"] = "tool", ["id"] = toolId, ["name"] = String(data, "name"),
@@ -502,14 +493,16 @@ internal sealed class OpenCodeNativeSessionState
                 state["metadata"] ??= new JsonObject();
                 state["metadata"]!["experimental"] = data["experimental"]?.DeepClone();
                 break;
+            case "session.tool.input.started": _streaming.Add(tool); break;
             case "session.tool.input.delta":
-                if (String(state, "status") == "streaming" && !_completeToolInput.Contains(tool)) state["input"] = (String(state, "input") ?? "") + String(data, "delta");
+                if (String(state, "status") == "streaming") state["input"] = (String(state, "input") ?? "") + String(data, "delta");
                 break;
             case "session.tool.input.ended":
                 if (String(state, "status") == "streaming") state["input"] = String(data, "text");
-                _completeToolInput.Add(tool);
+                _streaming.Remove(tool);
                 break;
             case "session.tool.called":
+                _streaming.Remove(tool);
                 state["status"] = "running"; state["input"] = data["input"]?.DeepClone(); tool["time"]!["ran"] = created; break;
             case "session.tool.progress": if (String(state, "status") == "running") state["metadata"] = data["metadata"]?.DeepClone(); break;
             case "session.tool.success":

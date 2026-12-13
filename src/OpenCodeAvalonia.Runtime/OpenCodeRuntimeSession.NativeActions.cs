@@ -46,9 +46,8 @@ public sealed partial class OpenCodeRuntimeSession
             lock (_sync)
             {
                 if (_disposed || locationGeneration != _locationGeneration || !string.Equals(directory, _directory, StringComparison.Ordinal)) return;
-                _bootstrap = new(OpenCodeRuntimeRouteSupport.Supported, OpenCodeRuntimeRouteSupport.Supported,
-                    OpenCodeRuntimeRouteSupport.Supported, options, Model(effectiveDefault["data"]), agentOptions, commandOptions)
-                { Skills = ReadUniqueCatalog(skills["data"], "id").Select(skill => new OpenCodeSkillOption(String(skill, "id")!, String(skill, "name")!, String(skill, "description"))).ToArray() };
+                RuntimeBootstrapFacts = new(options, Model(effectiveDefault["data"]), agentOptions, commandOptions,
+                    ReadUniqueCatalog(skills["data"], "id").Select(skill => new OpenCodeSkillOption(String(skill, "id")!, String(skill, "name")!, String(skill, "description"))).ToArray());
                 if (_initialized && _baselineEvents is null) PublishState(OpenCodeSessionChangeKind.Capabilities);
             }
             Notify(OpenCodeSessionChangeKind.Capabilities);
@@ -87,7 +86,7 @@ public sealed partial class OpenCodeRuntimeSession
         var agentChanged = agent is not null && agent != _agent;
         if (agent is not null)
         {
-            if (!_bootstrap.Agents.Any(a => a.Name == agent && a.IsPrimarySelectable)) throw new ArgumentException("The selected native agent is not available.");
+            if (!RuntimeBootstrapFacts.Agents.Any(a => a.Name == agent && a.IsPrimarySelectable)) throw new ArgumentException("The selected native agent is not available.");
             if (agentChanged)
             {
                 if (SessionId.Length > 0) await RequestAsync(HttpMethod.Post, SessionPath("/agent"), new { agent }, token).ConfigureAwait(false);
@@ -99,7 +98,7 @@ public sealed partial class OpenCodeRuntimeSession
         if (model is not null)
         {
             if (variant is not null) model = model with { Variant = variant };
-            var option = _bootstrap.Models.FirstOrDefault(m => m.ProviderId == model.ProviderId && m.ModelId == model.ModelId)
+            var option = RuntimeBootstrapFacts.Models.FirstOrDefault(m => m.ProviderId == model.ProviderId && m.ModelId == model.ModelId)
                 ?? throw new ArgumentException("The selected native model is not available.");
             if (model.Variant is not null && !option.Variants.Contains(model.Variant)) throw new ArgumentException("The selected model variant is not available.");
             // Only a confirmed native target is a no-op, not a catalog/preferred fallback.
@@ -166,7 +165,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     public Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
-        if (!_bootstrap.Commands.Any(c => c.Name == invocation.Name)) throw new ArgumentException("Native command is not available.");
+        if (!RuntimeBootstrapFacts.Commands.Any(c => c.Name == invocation.Name)) throw new ArgumentException("Native command is not available.");
         await EnsureSessionAsync(token).ConfigureAwait(false);
         await SelectAsync(invocation.Model, invocation.Variant, invocation.Agent, token).ConfigureAwait(false);
         var body = PromptBody(new(invocation.Arguments, []) { Parts = invocation.Parts });
