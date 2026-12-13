@@ -1,27 +1,25 @@
 # OpenCode 2.2.5 → 2.5.1: upgrade & parity decisions
 
-Draft (unversioned) · 2026-12-13 · Planning only. **One workflow choice now.**
+Draft (unversioned) · 2026-12-13 · Planning only. **Core direction settled; implementation and validation pending.**
 
 Goal: get upstream's reliability, provider, MCP and background-work improvements without making Windows maintain a second OpenCode. Keep existing conversations and workflows. No optional features selected.
 
 ## Human Decisions
 
-**1. Must a specialist ever block the parent agent? — Open, before changing delegation.**
+None outstanding to start the core upgrade. User direction, 2026-12-13:
 
-- **A · Background work (recommended).** The parent can do unrelated work while a specialist runs. It must still wait for the result before relying on it. OpenCode does not enforce that ordering.
-- **B · Require a hard wait.** For example, the parent must be unable to continue until a review returns. [Upstream removed this mode](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/tool/plugin/subagent.ts#L29-L56). Choose B only for a concrete workflow; it needs a separate native design, not a Windows workaround.
-
-**Settings, not design blockers.** These recommendations are reversible, not recorded answers. Respect explicit operator settings; no profile edits here.
-
-| Choice | Recommendation | Trade-off |
-| --- | --- | --- |
-| 2 · Scheduled work — before activation | Keep unattended work opt-in via native configuration. | Upstream enables automations by default. Configured tasks can run while the private server is open, even without a management screen. |
-| 3 · Long chats — can wait | Use upstream background summaries where compatible with existing compaction choices. | Less waiting, but unused summaries can cost tokens. Turn off to favor cost. |
+1. **Adopt [upstream background subagents](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/tool/plugin/subagent.ts#L29-L56).** No custom blocking mode. A launch is not a result; dependent work still needs the actual report.
+2. **Defer automations.** No management screen or client scheduler. This is not approval to enable unattended work. Upstream defaults on; check native settings and existing schedules before activation, without silently changing a profile.
+3. **Custom compaction settings win.** Enable background summaries only when the session can use them. Skip incompatible work before spending tokens, not just when applying a summary.
 
 ## Decisions for Review
 
 - **D1 · planned — Thin client, one engine.** Upgrade the pinned custom sidecar, not a stock binary swap. OpenCode owns execution, permissions, scheduling and history. Runtime translates only what current callers use; Controls presents one conversation; SampleHost owns panes and navigation. Remove superseded custom logic where upstream proves equivalent. No parallel scheduler, compatibility bridge, speculative API or client copy of history.
 - **D2 · planned — Fix the shared cause, defer the feature.** For old and new parity alike, ask: would deferring this lose information or force us to replace the same working mechanism later? If yes, fix that specific loss once now. If adding a consumer later is enough, defer it. If the answer needs a new system, record the concrete example before expanding scope.
+- **D3 · planned — Decide before the model call.** Keep this in OpenCode's [existing background summary path](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/session/compaction.ts#L362-L468), not a client predictor. A prepared summary leaves newer messages unsummarized. Apply the [custom retention and pause rules](../docs/reference/native-compaction.md) both before starting and before reuse:
+  - No speculative call when automatic or background compaction is off, `keep:false` requires summary-only context, the model uses opaque compaction, or the retained messages already make reuse impossible. Preserve `keep.tokens` semantics, including zero. Respect explicit settings and existing configuration errors; never silently change providers.
+  - `auto_continue:false` alone can still benefit. Preparation must not start or release a pause. The actual checkpoint still pauses until qualifying fresh input, including after restart.
+  - If settings or history change, retire incompatible work and do not repeatedly regenerate it under the same incompatible conditions. Use normal on-demand compaction when due. A conversation can still end before a usable summary is needed.
 
 ### Core upgrade — what must still work
 
@@ -52,8 +50,11 @@ Already present: Working groups, child monitors, completion attention, project a
 ## Evidence and done ledger
 
 - [x] Compare parent `6b68a6bfc`, `2.2.5-avalonia.dev` (`1102e0fbb1`) and [v2.5.1](https://github.com/anomalyco/opencode/blob/v2.5.1/CHANGELOG.md) (`d98c6c183c`). The [tagged API](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/protocol/openapi.json) lacks all nine fork operations; [binding a session](../src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs#L285) already needs one. Recheck the target when work starts.
-- [x] Reconcile earlier options with the upgrade. No G-group selected. Next discussion: choice 1; record answers here.
+- [x] Reconcile earlier options and record the three decisions above. No G-group selected.
+- [x] Checked native summary start and reuse against the custom rules. In 2.5.1 the reuse limit is based on model budget; it does not by itself enforce our retention choices.
+- [ ] Before retiring fork code, match each currently used behavior to its upstream replacement or retained extension and a check. Include the nine operations, event routing, lossless shell output and private launch. Flag any other user-visible loss rather than silently trading it for a smaller fork.
 - [ ] After explicit authorization, `build` owns the native and parent changes together. First prove the selected binary opens an isolated prior-version session, runs a child that asks permission and accepts a follow-up, and finishes once on the correct pane. Failures here challenge the integration before any optional UI work.
+- [ ] Count scripted provider calls on the selected binary near the threshold: **zero speculative calls** for incompatible cases, one reused summary without duplicate generation for a stable compatible case. Verify pause-only, summary-only, both, disabled and mid-flight settings changes; check the actual retained context and restart behavior.
 - [ ] Prove fresh and upgraded private fixtures, compaction/restart, delayed catalogs, jobs and isolation; run repository build, fast and relevant selected-sidecar slow checks. Windows/managed WSL and real-provider checks are separate operator evidence.
 
 ## Manual Blocker And Bypass Ledger
