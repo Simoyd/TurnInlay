@@ -217,9 +217,9 @@ public sealed partial class OpenCodeControlTests
 
             // Native inbox delivery adds the real follow-up row. It does not manufacture
             // the removed V1 continuation owner or a synthetic assistant notice.
-            Assert.DoesNotContain(ReadViewModelMessages(control).SelectMany(ReadTranscriptBlocks),
-                block => ReadProperty<bool>(block, "IsPassiveContinuation"));
-            Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == promptB.Id);
+            Assert.Equal([promptA.Id, OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(promptA.Id, workingA.Id),
+                    promptB.Id, OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(promptB.Id, workingB.Id), finalB.Id],
+                ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).ToArray());
             var finalMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == finalB.Id);
             Assert.True(ReadBoolProperty(finalMessage, "HasTurnFooter"));
             Assert.Equal("build - openai · gpt-5.6 · low", ReadProperty<string>(finalMessage, "TurnFooterText"));
@@ -499,10 +499,8 @@ public sealed partial class OpenCodeControlTests
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
 
             var workingHostId = OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(prompt.Id, children[0].Id);
-            await WaitUntilAsync(
-                () => ReadViewModelMessages(control).Any(message => ReadProperty<string>(message, "Id") == workingHostId),
-                TimeSpan.FromSeconds(2));
-            await WaitForLayoutAsync(6);
+            // The host row is staged before layout and the anchor handoff.
+            await WaitForTranscriptAsync(control);
 
             Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
             Assert.Contains(NotifyCollectionChangedAction.Remove, collectionActions);
@@ -4035,7 +4033,8 @@ public sealed partial class OpenCodeControlTests
             diagnosticsEnabled: false,
             completeFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal));
 
-        Assert.Equal("msg-assistant-streaming", OpenCodeControlViewModel.ResolveLiveTranscriptMessageId(projected, OpenCodeSessionState.Running, options));
+        var liveIndex = OpenCodeControlViewModel.ResolveLiveTranscriptMessageIndex(projected, OpenCodeSessionState.Running, options);
+        Assert.Equal("msg-assistant-streaming", projected[liveIndex].Id);
     }
 
     [Fact]
@@ -5546,6 +5545,7 @@ public sealed partial class OpenCodeControlTests
                 OpenCodeControlSyncScope.Transcript,
                 true,
                 lifetime,
+                session.CaptureTranscriptInput(),
                 Array.Empty<OpenCodeSessionBoundTask>(),
                 OpenCodeFeatureToggles.Default,
                 diagnosticsEnabled: false,

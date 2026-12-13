@@ -245,7 +245,7 @@ public sealed partial class OpenCodeControlTests
                 await Dispatcher.UIThread.InvokeAsync(expose, DispatcherPriority.Background);
             };
             void Sync(OpenCodeControlPresentationLifetime lifetime) => vm.SyncFromSession(session, OpenCodeControlSyncScope.All,
-                true, lifetime, [], OpenCodeFeatureToggles.Default, false, true, true, false, null);
+                true, lifetime, session.CaptureTranscriptInput(), [], OpenCodeFeatureToggles.Default, false, true, true, false, null);
             try
             {
                 Sync(oldLifetime);

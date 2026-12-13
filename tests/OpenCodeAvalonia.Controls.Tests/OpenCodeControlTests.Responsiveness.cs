@@ -25,7 +25,7 @@ public sealed partial class OpenCodeControlTests
             var viewModel = new OpenCodeControlViewModel(renderer.Render);
             await using var lifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.CurrentDispatcher);
             viewModel.StreamingMarkdownRenderAvailable += (_, args) => args.Complete(viewModel.ApplyStreamingMarkdownRenderAvailable(args));
-            void Sync(bool markdown) => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, lifetime, [],
+            void Sync(bool markdown) => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, lifetime, session.CaptureTranscriptInput(), [],
                 OpenCodeFeatureToggles.Default with { ShowMarkdown = markdown }, false, true, true, false, null);
             try
             {

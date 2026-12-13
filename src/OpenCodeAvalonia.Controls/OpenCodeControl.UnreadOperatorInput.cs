@@ -420,19 +420,6 @@ public partial class OpenCodeControl
         return -1;
     }
 
-    private static int FindMessageIndex(IReadOnlyList<OpenCodeMessage> messages, string messageId)
-    {
-        for (var index = 0; index < messages.Count; index++)
-        {
-            if (string.Equals(messages[index].Id, messageId, StringComparison.Ordinal))
-            {
-                return index;
-            }
-        }
-
-        return -1;
-    }
-
     private static bool IsCompletedAssistantTurnMessage(OpenCodeMessage message)
     {
         return IsAssistantTurnMessage(message)

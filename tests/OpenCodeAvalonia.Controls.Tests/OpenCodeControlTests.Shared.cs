@@ -143,12 +143,18 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
 
     private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptHistorySession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession, IOpenCodeBackgroundActivitySession
     {
-        public OpenCodeTranscriptInput CaptureTranscriptInput() => new(SessionId, Messages, State, Capabilities)
+        public Func<OpenCodeTranscriptInput, OpenCodeTranscriptInput>? OnCaptureTranscriptInput { get; set; }
+
+        public OpenCodeTranscriptInput CaptureTranscriptInput()
         {
-            Baseline = TranscriptBaseline, SelectedRegion = SelectedCompactionRegion,
-            RetiredOwnerIds = PhysicallyRetiredTranscriptOwnerIds, TodoItems = TodoItems,
-            ChildTasks = ChildTaskLifecycles, ChildTaskActivity = ChildTaskActivitySummaries,
-        };
+            var input = new OpenCodeTranscriptInput(SessionId, Messages, State, Capabilities)
+            {
+                Baseline = TranscriptBaseline, SelectedRegion = SelectedCompactionRegion,
+                RetiredOwnerIds = PhysicallyRetiredTranscriptOwnerIds, TodoItems = TodoItems,
+                ChildTasks = ChildTaskLifecycles, ChildTaskActivity = ChildTaskActivitySummaries,
+            };
+            return OnCaptureTranscriptInput?.Invoke(input) ?? input;
+        }
         private readonly object _compactionSelectionGate = new();
         private OpenCodeTranscriptBaseline? _transcriptBaseline;
         private IReadOnlyList<OpenCodeMessage> _messages = Array.Empty<OpenCodeMessage>();
@@ -3053,7 +3059,7 @@ var value = {index};
         Assert.False(ReadNonPublicField<bool>(control, "_transcriptUserScrollPending"));
         Assert.Null(ReadNonPublicField<object?>(control, "_transcriptViewportAnchor"));
         Assert.False(ReadNonPublicField<bool>(control, "_transcriptAnchorRestoreQueued"));
-        Assert.Null(ReadNonPublicField<Control?>(control, "_pendingTranscriptDetailExpanderInteraction"));
+        Assert.Null(ReadNonPublicField<Control?>(control, "_pendingTranscriptDetailInteraction"));
         Assert.Null(ReadNonPublicField<Control?>(control, "_pendingTranscriptDetailAnchor"));
         Assert.False(ReadNonPublicField<bool>(control, "_hasPendingTranscriptDetailAnchorPoint"));
     }

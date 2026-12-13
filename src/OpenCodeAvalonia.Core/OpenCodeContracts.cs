@@ -522,10 +522,6 @@ public sealed record OpenCodeSessionBoundTask(
 {
     public bool IsCompacted { get; init; }
 
-    internal string? ChildTurnMessageId { get; init; }
-
-    internal bool InvocationActivityAuthorized { get; init; }
-
     public OpenCodeTaskBindingAuthority Authority { get; init; } = OpenCodeTaskBindingAuthority.Inferred;
 
     public string? OriginAgent { get; init; }
@@ -552,11 +548,6 @@ public sealed record OpenCodeSessionBoundTask(
 
     public bool CanNavigate => Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
         && !string.IsNullOrWhiteSpace(OriginAgent);
-
-    internal bool CanPublishInvocationActivity => Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
-        && !string.IsNullOrWhiteSpace(OriginAgent)
-        && (InputClassification == OpenCodeTaskInputClassification.Fresh
-            || InputClassification == OpenCodeTaskInputClassification.Supplied && InvocationActivityAuthorized);
 
     public bool CanPublishTaskEvents => Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
         && !string.IsNullOrWhiteSpace(OriginAgent)
@@ -1129,8 +1120,6 @@ public sealed record OpenCodeToolPresentationFacts
     private string? _subagentType;
     private string? _taskChildSessionId;
     private string? _taskParentSessionId;
-    private string? _taskSuppliedSessionId;
-    private string? _taskChildTurnMessageId;
     private string? _taskMetadataTitle;
     private string? _taskMetadataDescription;
     private string? _taskMetadataAgent;
@@ -1222,18 +1211,6 @@ public sealed record OpenCodeToolPresentationFacts
     {
         get => _taskParentSessionId;
         init => _taskParentSessionId = NormalizeString(value);
-    }
-
-    internal string? TaskSuppliedSessionId
-    {
-        get => _taskSuppliedSessionId;
-        init => _taskSuppliedSessionId = NormalizeString(value);
-    }
-
-    internal string? TaskChildTurnMessageId
-    {
-        get => _taskChildTurnMessageId;
-        init => _taskChildTurnMessageId = NormalizeString(value);
     }
 
     public string? TaskMetadataTitle
