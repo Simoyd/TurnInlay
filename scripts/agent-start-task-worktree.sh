@@ -51,6 +51,8 @@ if ! (
   oca_assert_registered_worktree_branch "$root" "$target" "$branch"
   oca_assert_clean "$target"
   oca_assert_no_upstream "$target" "$branch"
+  (cd -- "$target" && python3 -I "$script_dir/privacy-guard.py" install) \
+    || oca_fail "Cannot install task-scoped privacy hooks."
   oca_initialize_task_upstream_submodule "$target" "$authority" "$selected_upstream"
   oca_initialize_dev_local_provenance "$target" "$branch" "$base" \
     || oca_fail "Exact dev_local merge provenance could not be initialized."

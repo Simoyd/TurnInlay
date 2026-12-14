@@ -874,9 +874,35 @@ oca_rollback_partial_task_allocation() {
   oca_assert_dev_local_provenance_absent "$coordinator" "$task_branch"
 }
 
+oca_task_hook_scope() {
+  local task="$1" admin common
+  admin="$(git -C "$task" rev-parse --absolute-git-dir)" || return 1
+  common="$(oca_common_git_dir "$task")" || return 1
+  # Git retains the admin ID on worktree moves. The exact include belongs
+  # to that ID even if its target file is missing.
+  [ "$admin" = "$common/worktrees/${admin##*/}" ] || return 1
+  [[ "${admin##*/}" =~ ^OpenCodeAvalonia-[a-z0-9-]+$ ]] || return 0
+  if git -C "$task" config --local --fixed-value --get \
+      "includeIf.gitdir:./worktrees/${admin##*/}.path" "worktrees/${admin##*/}/oca-privacy/config" >/dev/null; then
+    printf '%s\n' "$admin"
+  else
+    [ "$?" -eq 1 ]
+  fi
+}
+
+oca_release_task_hooks() {
+  local root="$1" admin="$2" id="${2##*/}"
+  [ -n "$admin" ] || return 0
+  [ ! -e "$admin" ] && [ ! -L "$admin" ] || oca_fail "Task Git metadata remains; retain the hook include."
+  git -C "$root" config --local --fixed-value --unset-all \
+    "includeIf.gitdir:./worktrees/$id.path" "worktrees/$id/oca-privacy/config" \
+    || oca_fail "Unable to clear the removed task's privacy hook include."
+}
+
 oca_rollback_created_task_allocation() {
-  local coordinator="$1" task_root="$2" task_branch="$3" base="$4" submodule_root
+  local coordinator="$1" task_root="$2" task_branch="$3" base="$4" submodule_root hook_scope
   oca_assert_registered_worktree_branch "$coordinator" "$task_root" "$task_branch"
+  hook_scope="$(oca_task_hook_scope "$task_root")" || oca_fail "Unable to verify task hook scope before rollback."
   [ "$(git -C "$task_root" rev-parse "refs/heads/$task_branch^{commit}" 2>/dev/null)" = "$base" ] \
     || oca_fail "Created task branch moved during failed allocation; retain it for operator inspection."
   [ "$(git -C "$task_root" rev-parse HEAD 2>/dev/null)" = "$base" ] \
@@ -902,6 +928,7 @@ oca_rollback_created_task_allocation() {
   if git -C "$coordinator" worktree list --porcelain | grep -Fqx "worktree $task_root"; then
     oca_fail "Failed allocation worktree registration remains after exact Git-managed rollback."
   fi
+  oca_release_task_hooks "$coordinator" "$hook_scope"
   oca_clear_dev_local_provenance "$coordinator" "$task_branch"
   oca_assert_dev_local_provenance_absent "$coordinator" "$task_branch"
   [ "$(git -C "$coordinator" rev-parse "refs/heads/$task_branch^{commit}" 2>/dev/null)" = "$base" ] \

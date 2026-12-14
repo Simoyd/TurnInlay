@@ -214,8 +214,10 @@ the state directory. Preserve the existing endpoint, token, settings and dumps:
 - Previously imported inbox files, if present, are just existing dump files now;
   their paths can be opened directly. No files are moved or deleted during upgrade.
 
-A custom `-StateRoot` keeps using that location. Existing project registration and
-the private Linux token are not changed. Never paste tokens into chat.
+A custom `-StateRoot` keeps using that location. The tracked project configuration
+no longer registers a machine-specific server. Keep pairing in private, operator-owned
+configuration outside the checkout; the server and private Linux token are not
+changed by this removal. Never paste tokens into chat.
 Existing saved `inbox` and `limits.deadlineSeconds` fields are accepted but ignored;
 the old directory need not exist. Settings are not rewritten and no manual migration
 is required. A schema-changing upgrade may require reconnecting/reloading the MCP

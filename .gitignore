@@ -13,6 +13,38 @@ TestResults/
 .codex/transient/
 .ui-snapshots/
 
+# Local credentials, pairing, and diagnostic captures
+.env
+.env.*
+.netrc
+.npmrc
+.pypirc
+.git-credentials
+credentials
+credentials.*
+secret
+secret.*
+secrets
+secrets.*
+auth.json
+bearer-token
+windows-dump-token
+opencode-merge-fragment.json
+id_rsa
+id_ecdsa
+id_ed25519
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.dmp
+*.binlog
+/opencode.jsonc
+/.opencode/opencode.json
+/.opencode/opencode.jsonc
+/.dump-mcp-local/
+
 # OS noise
 .DS_Store
 Thumbs.db

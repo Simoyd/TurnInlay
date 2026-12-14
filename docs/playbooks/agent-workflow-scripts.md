@@ -54,10 +54,28 @@ If a script reports `[agent-workflow:blocked]`, treat it as either a real workfl
 When the task has no assigned worktree and write mode is allowed, the current WSL-native shape is:
 
 ```bash
-bash scripts/agent-start-task-worktree.sh <slug> $HOME/source/repos/worktrees
+bash scripts/agent-start-task-worktree.sh <slug> "$HOME/source/repos/worktrees"
 ```
 
 Then run all reads, edits, validation, docs updates, and commits from that task worktree. Before committing, review status, diff, staged scope, unresolved conflicts, secret-looking files, unrelated changes, generated noise, and validation state. Commit with native Git only after the same safety checks that a helper would enforce.
+
+## Parent privacy checks
+
+New WSL task allocation installs `scripts/privacy-guard.py` as **parent-only** Git hooks. Requires Python 3 and native Gitleaks (tested with 8.30.1) on `PATH` or in `~/.local/bin`. For an existing task or an operator's independent clone, review the script first, then run from its root:
+
+```bash
+python3 -I scripts/privacy-guard.py install
+python3 -I scripts/privacy-guard.py pre-commit
+python3 -I scripts/privacy-guard.py history "$(git rev-parse HEAD)"
+```
+
+The last command checks the entire reachable history, as required for an exact publication tip. For local task validation only, append `"$(git rev-parse dev_local)"` to check just the outgoing range. Use the reviewed guard even when the candidate is on another ref. Git does not transfer hooks to a clone. Installation uses one exact `includeIf.gitdir` entry in local Git metadata, scoped to the checkout's Git directory; it does not enable a repository extension or redirect sibling hooks. The installed copies live in `oca-privacy` there, not on the checked-out branch. Re-running installation checks for drift. A conflicting hook setup or changed copy requires manual review, not overwriting or bypassing a hook. After Git removes a task, guarded cleanup releases only that task's exact include. No local settings or tokens belong in the tracked `opencode.json`.
+
+`pre-commit` and `pre-merge-commit` check the actual index blobs and paths. `commit-msg` checks the message. `pre-push` checks every updated destination branch, including intermediate commits, messages, merges and rename destinations; new branches require their whole history. Deletions send no content. Unsupported refs, missing objects, binary input, scanner failure and detected credentials or privacy patterns stop the operation. Local closeout and divergence preparation separately check the parent task range under lock before the first fetch; `--cleanup-preflight` remains a non-mutating artifact diagnostic.
+
+Use the reported Git object ID to locate the change locally. Do not paste raw scanner output. Revoke any real credential first; an additive deletion does not sanitize history. Keep local diagnostics and pairing outside the checkout. A new legitimate binary or false positive needs explicit review and a narrowly tested policy change. Do not disable the hooks. These checks address accidental disclosure, not hostile Git clients; review the fork independently, including inherited findings, before operator publication. See the [privacy decision](../decisions/2026-12-13-parent-privacy.md).
+
+Validation: `python3 -I tests/PrivacyGuard.Tests.py` exercises disposable offline repositories and `bash tests/AgentLocalWorkflow.Tests.sh` covers the WSL task lifecycle.
 
 ## Same-Prompt Worker Consolidation
 

@@ -117,6 +117,6 @@ The entries below retain the pre-phase-one baseline disposition. Phase one's D1â
 
 ## Other Retained Evidence
 
-- The 2026-08-22 sanitized parent publication snapshot and private-history non-merge warning remain in [the retained publication record](2026-11-01-sidecar-validation-history.md#publication-history-state); this does not verify today's remote/operator surfaces or authorize publication.
+- The [parent privacy guard](../decisions/2026-12-13-parent-privacy.md) checks staged and outgoing content. The December publication candidate is separate from private development ancestry. The [August branch snapshot](2026-11-01-sidecar-validation-history.md#publication-history-state) did not purge old GitHub objects; do not infer public readiness or merge the original history into a sanitized branch.
 - Memory/lifecycle and clock incident failures remain in [the retained runtime record](2026-11-01-sidecar-validation-history.md#runtime-and-sidecar-truth) and their dated plans. Native replacement is not proof of the original Windows symptom or clock repair.
 - DumpMcp is separate non-product tooling; [its playbook](../playbooks/windows-dump-mcp.md) owns offline-session mechanics and operator proof. It does not authorize generic Windows interop.

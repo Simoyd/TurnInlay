@@ -6,6 +6,7 @@ This index routes agents to current durable decisions. Decision records are hist
 
 | Area | Current decision |
 | --- | --- |
+| Parent secrets, privacy and history separation | `docs/decisions/2026-12-13-parent-privacy.md`: staged checks, outgoing-history checks and operator publication boundaries |
 | Worktree and branch authority | Current WSL repo parameters in `AGENTS.md` plus reusable procedure in the `worktree-flow` skill; durable policy record in `docs/decisions/2026-04-23-worktree-branch-authority.md`, narrowed by the preflight-first workflow and `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` |
 | Agent integration and remote-mutation boundary | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`: parent and permanent-upstream local `dev_local` integration, offline task initialization, normal read/fetch/Bash/web/LSP capability, and no agent Internet mutation |
 | Same-prompt worker consolidation | `docs/decisions/2026-11-15-worker-worktree-consolidation.md`: useful parallel writes remain isolated; their coordinator integrates and removes terminal worker branches/worktrees before handoff through retained-task containment, without waiting for `dev_local` |

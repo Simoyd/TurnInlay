@@ -81,6 +81,7 @@ oca_acquire_lock "$dev_root"
 oca_assert_clean "$dev_root"
 dev_tip="$(git -C "$dev_root" rev-parse HEAD)"
 oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
+hook_scope="$(oca_task_hook_scope "$task_root")" || oca_fail "Unable to verify task hook scope before cleanup."
 task_tip="$(git -C "$task_root" rev-parse HEAD)"
 destination_root="$dev_root"
 destination_tip="$dev_tip"
@@ -270,6 +271,7 @@ oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_paren
 assert_cleanup_destination
 oca_cleanup_progress stage=root-restoration mode=final status=passed
 oca_cleanup_progress stage=branch-provenance-cleanup status=started
+oca_release_task_hooks "$dev_root" "$hook_scope"
 oca_assert_no_upstream "$destination_root" "$task_branch"
 assert_cleanup_tip "$destination_root" "refs/heads/$task_branch" "$task_tip" 'Worker branch'
 git -C "$destination_root" branch -d "$task_branch"

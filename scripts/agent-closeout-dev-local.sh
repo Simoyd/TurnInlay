@@ -90,6 +90,10 @@ if [ -n "$pending_task" ]; then
     || oca_fail "The recorded exact two-parent dev_local merge is missing from the retained first-parent task history; rebase, squash, replacement, wrong-parent merge, or an aborted merge cannot close out."
   effective_verified_dev="$pending_dev"
 fi
+if [ "$mode" != preflight ]; then
+  python3 -I "$script_dir/privacy-guard.py" history "$task_tip" "$dev_tip" \
+    || oca_fail "Parent outgoing-history privacy check failed before local integration."
+fi
 if [ "$mode" != prepare ]; then
   oca_run_cleanup_preflight "$task_root" "$submodule_root"
   if [ "$mode" = preflight ]; then

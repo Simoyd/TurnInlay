@@ -17,7 +17,8 @@ This map describes path roles and test intent. It does not claim that a componen
 | `SUPPORT.md` | Best-effort/no-SLA support posture |
 | `Directory.Build.props` | Shared .NET build properties for repo projects |
 | `.gitattributes` | WSL-first LF line-ending and binary-file policy; add CRLF exceptions only after a concrete Windows tool requirement is proven |
-| `.gitignore` | Ignored build, tooling, and local artifact outputs |
+| `.gitignore` | Ignored build, tooling, credential and local artifact paths |
+| `scripts/privacy-guard.py` | Offline parent Git hooks and outgoing-history gate; [installation and checks](../playbooks/agent-workflow-scripts.md#parent-privacy-checks) |
 | `.gitmodules` | Records the `upstream/opencode` submodule path and remote |
 | `run-windows.cmd` | Windows launcher for the Zellij sample host from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
 | `debug-windows.cmd` | Windows launcher for DebugHost with diagnostics enabled from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |

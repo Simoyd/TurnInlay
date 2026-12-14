@@ -32,6 +32,7 @@ copy_workflow_scripts() {
   mkdir -p -- "$destination/scripts"
   for script in \
     agent-workflow-local.sh \
+    privacy-guard.py \
     agent-cleanup-wrangler.py \
     agent-bootstrap-local-upstream.sh \
     agent-start-task-worktree.sh \
@@ -142,11 +143,19 @@ run_earliest_offline_lifecycle() {
   (cd "$lifecycle_root" && env PATH="$guard_bin:$PATH" OCA_REAL_GIT="$(command -v git)" \
     bash scripts/agent-cleanup-task-worktree.sh "$first_root" "ai/$first") >/dev/null
   test ! -e "$first_root" || fail 'original task remained as a hidden object source'
+  if git -C "$lifecycle_root" config --local --get "includeIf.gitdir:./worktrees/OpenCodeAvalonia-$first.path" >/dev/null; then
+    fail 'removed task retained a conditional hook include'
+  fi
 
   fresh=offline-fresh
   (cd "$lifecycle_root" && env PATH="$guard_bin:$PATH" OCA_REAL_GIT="$(command -v git)" \
     bash scripts/agent-start-task-worktree.sh "$fresh" "$lifecycle_worktrees") >/dev/null
   fresh_root="$lifecycle_worktrees/OpenCodeAvalonia-$fresh"
+  test -x "$(git -C "$fresh_root" rev-parse --path-format=absolute --git-path hooks)/pre-commit" \
+    || fail 'fresh worktree lacks the automatic privacy guard'
+  if git -C "$lifecycle_root" config --get core.hooksPath >/dev/null; then
+    fail 'task hook activation also redirected the protected root'
+  fi
   test "$(git -C "$fresh_root" rev-parse HEAD:upstream/opencode)" = "$upstream_u" || fail 'fresh parent gitlink did not select U'
   test "$(git -C "$fresh_root/upstream/opencode" rev-parse HEAD)" = "$upstream_u" || fail 'fresh detached submodule did not materialize U'
   test "$(git -C "$authority" rev-parse refs/heads/dev_local)" = "$upstream_u" || fail 'authority moved away from U'
@@ -654,6 +663,42 @@ run_closeout_with_failure() {
     PATH="$closeout_failure_bin:$PATH" OCA_REAL_GIT="$(command -v git)" \
     OCA_CLOSEOUT_FAILURE_MODE="$mode" OCA_CLOSEOUT_FAILURE_REPO="$failure_repo" \
     bash scripts/agent-closeout-dev-local.sh "$@")
+}
+
+test_parent_privacy_gate() {
+  local before hooks closeout_failure_bin="$test_root/privacy-fetch"
+  new_fixture privacy
+  git -C "$fixture_root/upstream/opencode" switch --quiet --detach
+  start_fixture_task retained
+  hooks="$(git -C "$task_root" config --get core.hooksPath)"
+  # A conflicting default hook must reject a second allocation without
+  # deinitializing anything registered for the protected or retained checkout.
+  printf '#!/bin/sh\nexit 0\n' > "$fixture_root/.git/hooks/pre-commit"
+  chmod +x "$fixture_root/.git/hooks/pre-commit"
+  expect_failure 'installation conflict' 'existing hooks' \
+    run_in_fixture "$fixture_root" bash scripts/agent-start-task-worktree.sh conflict "$fixture_worktrees"
+  test ! -e "$fixture_worktrees/OpenCodeAvalonia-conflict" || fail 'failed hook install retained a worktree'
+  assert_fixture_root_upstream_ready 'failed hook install'
+  case "$(git -C "$task_root" submodule status upstream/opencode)" in ' '*) ;; *) fail 'retained registration lost' ;; esac
+  test "$(git -C "$task_root" config --get core.hooksPath)" = "$hooks" || fail 'retained hook scope changed'
+
+  # Import a pre-existing commit from the fixture root. A fast-forward isn't a
+  # commit and therefore needs the separate outgoing check under the lock.
+  git -C "$fixture_root" switch --quiet -c incoming
+  printf '/home/%s\n' fixture-person > "$fixture_root/private.txt"
+  git -C "$fixture_root" add private.txt
+  git -C "$fixture_root" commit --quiet -m incoming
+  git -C "$fixture_root" switch --quiet dev_local
+  git -C "$task_root" merge --quiet --ff-only incoming
+  install_closeout_failure_git_wrapper "$closeout_failure_bin"
+  before="$(capture_closeout_immutable_state "$task_root" ai/retained)"
+  expect_failure 'outgoing closeout guard' 'personal profile path' \
+    run_closeout_with_failure "$task_root" fetch "$task_root/upstream/opencode" --validation-evidence fixture
+  expect_failure 'outgoing preparation guard' 'personal profile path' \
+    run_closeout_with_failure "$task_root" fetch "$task_root/upstream/opencode" --prepare-divergence
+  test "$(capture_closeout_immutable_state "$task_root" ai/retained)" = "$before" \
+    || fail 'rejected outgoing history changed state'
+  tests_run=$((tests_run + 3))
 }
 
 prepare_parent_exact_merge() {
@@ -2820,6 +2865,7 @@ if [ "${1:-}" = --parent-retry-focused-only ]; then
 fi
 
 if [ "${1:-}" = --repair-focused-only ]; then
+  test_parent_privacy_gate
   test_production_entry_allocation_rollbacks
   test_upstream_final_transition_authentication
   test_cleanup_negative_gate_preservation
@@ -2827,6 +2873,7 @@ if [ "${1:-}" = --repair-focused-only ]; then
   exit 0
 fi
 
+test_parent_privacy_gate
 test_bootstrap_idempotence_and_marker_matrix
 test_transport_and_authority_exclusion
 test_registered_rollback_shape_matrix
