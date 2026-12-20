@@ -473,7 +473,7 @@ Local/manual alpha framework-dependent portable ZIP for direct extracted-folder 
 
 **Warning:** This is a buggy, incomplete, security-unaudited alpha for education and evaluation only. Substantial portions were AI-assisted and have not received comprehensive human review or end-to-end validation. Some major features are known broken or unusable; many secondary features are unavailable or unclassified. Do not use it with sensitive data, in production, or for critical workflows. No support or response-time commitment is provided. Use at your own risk under the included MIT License.
 
-Source presence, checksums, and packaging success do not prove feature usability, provider quality, platform support, or security. Review the repository's `docs/reference/alpha-status-and-known-limitations.md` and `SECURITY.md` before evaluation.
+Source presence, checksums, and packaging success do not prove feature usability, provider quality, platform support, or security. Review the repository's ``docs/reference/alpha-status-and-known-limitations.md`` and ``SECURITY.md`` before evaluation.
 
 - App version: $appVersion
 - Commit: $commit
@@ -481,24 +481,24 @@ Source presence, checksums, and packaging success do not prove feature usability
 - RID: $RuntimeIdentifier
 - Release ID / install id: $InstallId
 - Channel: $Channel
-- Mutable state root on launch: `%LOCALAPPDATA%/TurnInlay/$InstallId/`
-- Source/dev mutable state root: `%LOCALAPPDATA%/TurnInlay/source-dev/`
+- Mutable state root on launch: ``%LOCALAPPDATA%/TurnInlay/$InstallId/``
+- Source/dev mutable state root: ``%LOCALAPPDATA%/TurnInlay/source-dev/``
 - CI: not run by this script
 
 Prerequisite: install the .NET 10 x64 Runtime or SDK on the Windows machine before launching the packaged EXEs. This ZIP is portable in the extracted-folder/installer-free sense; it does not bundle the .NET runtime.
 
-Direct EXE launch reads `turninlay-package.json` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
+Direct EXE launch reads ``turninlay-package.json`` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
 
 Manual provider setup launchers are included next to the executable:
 
-- `turninlay-package-windows.cmd` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO and normal user/tool environment, setting only `TURNINLAY_ENVIRONMENT_ROOT` to `%LOCALAPPDATA%/TurnInlay/$InstallId/sidecar-state/` plus `OPENCODE_DISABLE_AUTOUPDATE=1` for OpenCode-owned state isolation.
-- `turninlay-package-wsl.cmd` provisions/resolves the packaged `runtimes/linux-x64/native` asset through `TurnInlay.SidecarLauncher.exe`, then runs the repo-selected Linux OpenCode executable directly in WSL with normal WSL user/tool environment and isolated native `$HOME/.local/state/turninlay/$InstallId/sidecar-state/` OpenCode state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
+- ``turninlay-package-windows.cmd`` uses the packaged Windows OpenCode executable and ``%LOCALAPPDATA%/TurnInlay/$InstallId/sidecar-state/``.
+- ``turninlay-package-wsl.cmd`` provisions the packaged ``runtimes/linux-x64/native`` asset in Ubuntu and uses ```$HOME/.local/state/turninlay/$InstallId/sidecar-state/`` inside that distro. Windows and WSL provider credentials and configuration are separate physical stores that share only the install label.
 
-Use these launchers manually for OpenCode's own provider setup flow and close the SampleHost before configuring the same profile. They do not launch through `serve`, do not use ambient `opencode` from `PATH`, and accept raw OpenCode CLI arguments only when invoked with the explicit `-Cli` switch; no-argument launch opens the OpenCode TUI.
+Close the SampleHost before configuring the same profile. ``TurnInlay.SidecarLauncher.exe`` verifies the selected binary, starts or borrows the authenticated foreground server and connects the client. It does not use ambient ``opencode`` from ``PATH``. No arguments opens the OpenCode TUI; pass ``-Cli`` for explicit OpenCode CLI arguments.
 
 $sidecarReadme
 
-Checksums in `SHA256SUMS.txt` help detect accidental corruption only; they are not signing, attestation, or release-grade authenticity evidence.
+Checksums in ``SHA256SUMS.txt`` help detect accidental corruption only; they are not signing, attestation, or release-grade authenticity evidence.
 "@
 $readme | Set-Content -Encoding UTF8 (Join-Path $publishRoot "README-PORTABLE.md")
 

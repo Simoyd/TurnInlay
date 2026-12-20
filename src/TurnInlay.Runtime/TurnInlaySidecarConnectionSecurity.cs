@@ -103,9 +103,11 @@ internal static class TurnInlaySidecarConnectionSecurity
 
     internal static string ResolvePrivateSidecarStateRoot(string? approvedOverride)
     {
-        if (!string.IsNullOrWhiteSpace(approvedOverride))
+        if (approvedOverride is not null)
         {
-            return Path.GetFullPath(approvedOverride.Trim());
+            if (approvedOverride.Length == 0 || approvedOverride != approvedOverride.Trim())
+                throw new ArgumentException("An explicit private profile path cannot be empty or have surrounding whitespace.", nameof(approvedOverride));
+            return Path.GetFullPath(approvedOverride);
         }
 
         var privateDataRoot = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

@@ -863,15 +863,22 @@ public sealed partial class ZellijSampleHostTests
         Assert.DoesNotContain("private-model", unknown.ErrorMessage, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task CurrentRidCatalogAndPanesUseMetadataOwnedSidecarRootDespiteShellStateOverride()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CatalogAndPanesKeepSelectedProfileDespiteShellStateOverride(bool managedWsl)
     {
         using var workspace = TemporaryDirectory.Create();
         using var appData = TemporaryDirectory.Create();
         using var shellState = TemporaryDirectory.Create();
+        using var appBase = TemporaryDirectory.Create();
+        ZellijSampleHostPackageManifest.Write(Path.Combine(appBase.Path, ZellijSampleHostPackageManifest.FileName),
+            new(1, "preview-", "1", "fixture", "test", "win-x64", "fixture", AllowDevOverrides: true));
         var shellStatePath = Path.Combine(shellState.Path, "custom-shell-state.json");
-        var settings = ZellijSampleHostSettings.FromArgs(["--shell-state", shellStatePath], workspace.Path, appData.Path);
-        var expectedPrivateRoot = Path.Combine(settings.EnvironmentRoot!, "sidecar-state");
+        File.WriteAllText(Path.Combine(shellState.Path, "environment-metadata.json"), """{"installId":"source-dev"}""");
+        var settings = ZellijSampleHostSettings.FromArgs(["--shell-state", shellStatePath], workspace.Path, appData.Path, appBase.Path);
+        var expectedPrivateRoot = managedWsl ? null : Path.Combine(settings.EnvironmentRoot!, "sidecar-state");
+        var expectedKind = managedWsl ? TurnInlayRuntimeAcquisitionKind.ManagedWsl : TurnInlayRuntimeAcquisitionKind.BuiltInCurrentRid;
         var expectedStorageRoot = Path.Combine(Path.GetDirectoryName(shellStatePath)!, "runtime-storage");
 
         await _session.Dispatch(async () =>
@@ -884,11 +891,17 @@ public sealed partial class ZellijSampleHostTests
                 {
                     catalogConfigurationCount++;
                     Assert.Equal(expectedStorageRoot, storageRoot);
-                    Assert.Equal(TurnInlayRuntimeAcquisitionKind.BuiltInCurrentRid, configuration.AcquisitionKind);
+                    Assert.Equal(expectedKind, configuration.AcquisitionKind);
                     Assert.Equal(expectedPrivateRoot, configuration.PrivateSidecarStateRoot);
+                    Assert.Equal(managedWsl ? "preview-" : null, configuration.ExpectedManagedWslInstallId);
                     return Task.FromResult(CreateCapabilities(new TurnInlayModelSelection("provider", "model")));
                 },
             };
+            if (managedWsl)
+            {
+                foreach (var tab in window.Tabs)
+                    tab.Workspace = ZellijSampleWorkspaceReference.ManagedWsl("Ubuntu", @"\\wsl.localhost\Ubuntu\home\operator\repo", "/home/operator/repo");
+            }
             StubSeededPaneLifecycle(window, startOverride: (_, control, _) =>
             {
                 paneConfigurations.Add(control.RuntimeConfiguration!);
@@ -902,8 +915,9 @@ public sealed partial class ZellijSampleHostTests
             Assert.NotEmpty(paneConfigurations);
             Assert.All(paneConfigurations, configuration =>
             {
-                Assert.Equal(TurnInlayRuntimeAcquisitionKind.BuiltInCurrentRid, configuration.AcquisitionKind);
+                Assert.Equal(expectedKind, configuration.AcquisitionKind);
                 Assert.Equal(expectedPrivateRoot, configuration.PrivateSidecarStateRoot);
+                Assert.Equal(managedWsl ? "preview-" : null, configuration.ExpectedManagedWslInstallId);
             });
 
             window.Close();

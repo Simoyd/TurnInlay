@@ -79,6 +79,8 @@ public sealed partial class TurnInlayRuntimeSession
         if (!document.RootElement.TryGetProperty("installId", out var id) || id.ValueKind != JsonValueKind.String
             || id.GetString() is not { } label || !Regex.IsMatch(label, @"^[a-z0-9][a-z0-9._-]{0,63}\z") || label.EndsWith('.'))
             throw new InvalidDataException("Managed WSL requires a valid installId in environment-metadata.json.");
+        if (_configuration.ExpectedManagedWslInstallId is { } expected && label != expected)
+            throw new InvalidDataException("Managed WSL storage metadata does not match the selected installation.");
         return new(label);
     }
 

@@ -46,7 +46,7 @@ EOF during acquisition cancels startup instead of publishing a late grant. Failu
 
 The helper validates the exact selected artifact. If the profile is unowned it starts a contained foreground sidecar; otherwise it borrows only an opted-in, authenticated, same-source/hash/RID owner. It does not use native shared-service `ensure`, stop/restart another owner, accept an ambient executable, or replace an incompatible server. Startup/disabled/incompatible contention fails closed. No command starts a second application database owner.
 
-Current-RID profile selection is `--profile-root`, then `TURNINLAY_ENVIRONMENT_ROOT`, then Runtime's private default. **An artifact root does not select a package's profile.** Supply the actual profile explicitly:
+Current-RID profile selection is `--profile-root`, then `TURNINLAY_ENVIRONMENT_ROOT`, then Runtime's private default. An empty path or surrounding whitespace is an error, not a request to select the default. **An artifact root does not select a package's profile.** Supply the actual profile explicitly:
 
 | Target | Profile |
 | --- | --- |

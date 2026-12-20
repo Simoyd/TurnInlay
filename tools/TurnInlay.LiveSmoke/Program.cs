@@ -60,7 +60,7 @@ internal static class Program
             profile = LiveSmokeProfile.Prepare(options.SourceProfileRoot, runRoot);
             Environment.SetEnvironmentVariable("TURNINLAY_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("TURNINLAY_RUNTIME_ASSET_ROOT", options.SidecarRoot ?? AppContext.BaseDirectory);
-            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_PROJECT_DISABLE", "true");
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_AUTOUPDATE", "1");
 
             Console.Error.WriteLine("Starting opt-in real-provider Avalonia.Headless Live Smoke observation.");
@@ -509,7 +509,7 @@ internal static class Program
         string runRoot,
         CancellationToken cancellationToken)
     {
-        var configuration = CreateRuntimeConfiguration(options, "TurnInlay Live Smoke");
+        var configuration = CreateRuntimeConfiguration(options, profile, "TurnInlay Live Smoke");
         if (!options.EnableBackgroundSubagents)
         {
             var session = await TurnInlayRuntime.StartSessionAsync(
@@ -527,7 +527,7 @@ internal static class Program
                 "127.0.0.1",
                 0,
                 PureMode: false,
-                SidecarEnvironmentRoot: Path.Combine(profile.EnvironmentRoot, "sidecar-state")),
+                SidecarEnvironmentRoot: configuration.PrivateSidecarStateRoot),
             cancellationToken);
         EnableBackgroundSubagents(launch.StartInfo);
         var sidecar = await TurnInlayServerProcess.StartAsync(launch, cancellationToken);
@@ -729,19 +729,21 @@ internal static class Program
         CancellationToken cancellationToken)
     {
         return TurnInlayRuntime.StartSessionAsync(
-            CreateRuntimeConfiguration(options, "TurnInlay Live Smoke Idle Workspace"),
+            CreateRuntimeConfiguration(options, profile, "TurnInlay Live Smoke Idle Workspace"),
             profile.RuntimeStorageRoot,
             TurnInlayPersistenceOptions.Disabled,
             cancellationToken);
     }
 
-    private static TurnInlayRuntimeConfiguration CreateRuntimeConfiguration(
+    internal static TurnInlayRuntimeConfiguration CreateRuntimeConfiguration(
         LiveSmokeOptions options,
+        PreparedLiveSmokeProfile profile,
         string sessionTitle)
     {
         return new TurnInlayRuntimeConfiguration
         {
             WorkspacePath = options.WorkspacePath,
+            PrivateSidecarStateRoot = Path.Combine(profile.EnvironmentRoot, "sidecar-state"),
             CreateSessionOnStart = true,
             RestoreLatestAutosaveOnStart = false,
             SessionTitle = sessionTitle,

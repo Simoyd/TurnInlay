@@ -26,7 +26,7 @@ public sealed class TurnInlaySidecarConnectionSecurityTests
             "localhost",
             0,
             PureMode: false,
-            SidecarEnvironmentRoot: $"  {overrideRoot}  ");
+            SidecarEnvironmentRoot: overrideRoot);
 
         var normalized = TurnInlaySidecarConnectionSecurity.NormalizeBuiltInRequest(request);
         var alternate = TurnInlaySidecarConnectionSecurity.NormalizeBuiltInRequest(
@@ -47,6 +47,16 @@ public sealed class TurnInlaySidecarConnectionSecurityTests
         Assert.Equal(Path.GetFullPath(overrideRoot), normalized.SidecarEnvironmentRoot);
         Assert.Equal(normalized.SidecarEnvironmentRoot, key.SidecarEnvironmentRoot);
         Assert.NotEqual(key, alternateKey);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData(" profile")]
+    [InlineData("profile ")]
+    public void ExplicitProfileCannotFallBackOrAliasAnotherDirectory(string value)
+    {
+        Assert.Throws<ArgumentException>(() => TurnInlaySidecarConnectionSecurity.ResolvePrivateSidecarStateRoot(value));
     }
 
     [Fact]

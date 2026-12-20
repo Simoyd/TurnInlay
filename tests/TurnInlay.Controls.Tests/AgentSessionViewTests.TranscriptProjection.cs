@@ -359,9 +359,8 @@ public sealed partial class AgentSessionViewTests
                 ],
             };
             fakeSession.RaiseChanged(TurnInlaySessionChangeKind.Transcript);
-            await WaitUntilAsync(
-                () => ReadViewModelMessages(control).Any(message => ReadProperty<string>(message, "Id").StartsWith("turninlay-working:", StringComparison.Ordinal)),
-                TimeSpan.FromSeconds(2));
+            // Expansion publishes the host before the selected child is prepared and laid out.
+            await WaitForTranscriptAsync(control);
 
             var hostMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("turninlay-working:", StringComparison.Ordinal));
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(hostMessage)), "Working");

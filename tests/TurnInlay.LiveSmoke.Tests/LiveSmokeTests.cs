@@ -632,7 +632,7 @@ public sealed class LiveSmokeTests
     }
 
     [Fact]
-    public void ProfileCopyUsesRunLocalMetadataAndPreservesAuthContent()
+    public async Task ProfileCopyUsesRunLocalMetadataAndPreservesAuthContent()
     {
         using var temporary = new TemporaryDirectory();
         var sourceProfile = Path.Combine(temporary.Path, "source-profile");
@@ -655,6 +655,23 @@ public sealed class LiveSmokeTests
             File.ReadAllBytes(auth),
             File.ReadAllBytes(Path.Combine(prepared.EnvironmentRoot, "sidecar-state", "data", "auth.json")));
         Assert.True(Directory.Exists(prepared.RuntimeStorageRoot));
+        Assert.True(LiveSmokeOptions.TryParse(["--prompt", "fixture"], out var options, out var error), error);
+        var configuration = Program.CreateRuntimeConfiguration(options, prepared, "fixture");
+        var leases = new CaptureLeaseRequest();
+        await using var session = new TurnInlayRuntimeSession(configuration, null, prepared.RuntimeStorageRoot, sidecarLeaseProvider: leases);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => session.InitializeAsync());
+        Assert.Equal(Path.Combine(prepared.EnvironmentRoot, "sidecar-state"), leases.Request?.SidecarEnvironmentRoot);
+    }
+
+    private sealed class CaptureLeaseRequest : ITurnInlaySidecarLeaseProvider
+    {
+        public TurnInlaySidecarLeaseRequest? Request;
+
+        public Task<TurnInlaySidecarLease> AcquireAsync(TurnInlaySidecarLeaseRequest request, CancellationToken cancellationToken)
+        {
+            Request = request;
+            throw new OperationCanceledException();
+        }
     }
 
     private sealed class TemporaryDirectory : IDisposable

@@ -5539,6 +5539,9 @@ public sealed class MainWindow : Window
             PrivateSidecarStateRoot = workspace.Authority is null && !string.IsNullOrWhiteSpace(_settings.EnvironmentRoot)
                 ? Path.Combine(_settings.EnvironmentRoot, "sidecar-state")
                 : null,
+            ExpectedManagedWslInstallId = workspace.Authority is null
+                ? null
+                : _settings.PackageManifest?.InstallId ?? ZellijSampleHostSettings.SourceDevInstallId,
             RestoreLatestAutosaveOnStart = false,
             ExistingSessionId = existingSessionId,
             PreferredModel = preferredModel,

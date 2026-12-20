@@ -679,10 +679,11 @@ public sealed class TurnInlaySharedSidecarLeaseManagerTests
         Assert.DoesNotContain(lease.Credentials.Authorization.ToString(), launch.LeaseKey.ToString(), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void LeaseEnvironmentFingerprintIncludesAllowedInheritedSidecarInputs()
+    [Theory]
+    [InlineData("OPENCODE_DISABLE_PROJECT_CONFIG")]
+    [InlineData("OPENCODE_CONFIG_PROJECT_DISABLE")]
+    public void LeaseEnvironmentFingerprintIncludesAllowedInheritedSidecarInputs(string key)
     {
-        const string key = "OPENCODE_DISABLE_PROJECT_CONFIG";
         var original = Environment.GetEnvironmentVariable(key);
         try
         {

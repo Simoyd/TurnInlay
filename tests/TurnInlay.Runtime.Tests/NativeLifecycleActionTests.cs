@@ -194,14 +194,15 @@ public sealed class NativeLifecycleActionTests
     }
 
     [Theory]
-    [InlineData("source-dev", true)]
-    [InlineData("source-dev-", true)]
+    [InlineData("source-dev", true, "source-dev")]
+    [InlineData("source-dev-", true, "source-dev-")]
+    [InlineData("source-dev", false, "source-dev-")]
     [InlineData("preview._", true)]
     [InlineData("source dev", false)]
     [InlineData("SOURCE-DEV", false)]
     [InlineData("abc\n", false)]
     [InlineData(null, false)]
-    public async Task ManagedWslRequiresExactProfileLabelBeforeAcquiringLease(string? label, bool valid)
+    public async Task ManagedWslRequiresExactProfileLabelBeforeAcquiringLease(string? label, bool valid, string? expected = null)
     {
         var environment = Directory.CreateTempSubdirectory();
         try
@@ -214,6 +215,7 @@ public sealed class NativeLifecycleActionTests
             {
                 WorkspacePath = NativeWire.Directory, AcquisitionKind = TurnInlayRuntimeAcquisitionKind.ManagedWsl,
                 ExecutionTarget = new(TurnInlayRuntimeTargetKind.WslDistro, "Ubuntu", NativeWire.Directory),
+                ExpectedManagedWslInstallId = expected,
             }, null, Path.Combine(environment.FullName, "runtime-storage"),
                 sidecarLeaseProvider: leases, httpClientFactory: endpoint => new(fixture, false) { BaseAddress = endpoint });
             if (valid)

@@ -14,7 +14,7 @@ Candidate B implementation/QA closure does not require a provider invocation. It
 - The default workspace is `/home/operator/source/repos/chat`. There is no default prompt: omitting or blanking `--prompt` is a command-line error before sidecar/profile startup.
 - The default source profile is `~/.local/state/turninlay/source-dev`. It must already contain propagated `sidecar-state/config/opencode.json` and `sidecar-state/data/auth.json`.
 - Source config/auth are read-only inputs. Each run copies operational config content and auth into a unique metadata-owned environment under ignored `artifacts/live-smoke/`; auth contents are never printed and Unix auth mode is owner read/write.
-- The run-local profile disables project config so the selected source profile remains the configuration authority for the proof.
+- Ordinary, idle and dedicated sessions explicitly select the run-local `sidecar-state` copy. The runner sets `OPENCODE_CONFIG_PROJECT_DISABLE=true` so project discovery cannot override the copied configuration.
 - Keep `artifacts/live-smoke/` private. Screenshots and `evidence.json` can contain prompt/assistant text. Never commit them. Review and sanitize any observations before sharing.
 
 ## Authorized Run

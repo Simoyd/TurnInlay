@@ -18,4 +18,11 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <!-- Avalonia 12.0.1 rewrites the mapped PDB path to a physical checkout path during XAML compilation. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <IncludeSymbols>false</IncludeSymbols>
+  </PropertyGroup>
+
 </Project>

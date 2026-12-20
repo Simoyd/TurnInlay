@@ -755,6 +755,7 @@ internal static class TurnInlaySidecarLeaseKeyFactory
     private static readonly string[] LaunchEnvironmentKeys =
     [
         "OPENCODE_API_KEY",
+        "OPENCODE_CONFIG_PROJECT_DISABLE",
         "OPENCODE_DISABLE_AUTOCOMPACT",
         "OPENCODE_DISABLE_CLAUDE_CODE",
         "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT",

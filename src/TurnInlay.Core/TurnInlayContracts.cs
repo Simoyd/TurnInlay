@@ -32,6 +32,8 @@ public sealed record TurnInlayRuntimeConfiguration
 
     public string? PrivateSidecarStateRoot { get; init; }
 
+    public string? ExpectedManagedWslInstallId { get; init; }
+
     public string? PreferredAgent { get; init; }
 
     public TurnInlayModelSelection? PreferredModel { get; init; }
