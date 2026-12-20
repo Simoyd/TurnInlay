@@ -1,6 +1,6 @@
 # C# LSP Broker
 
-This playbook covers the repo-local C# LSP broker under `tools/OpenCodeAvalonia.LspBroker`. The broker is non-product tooling for write-mode task worktrees; it is not a public runtime/control contract and it is not a global `oca-lsp` install.
+This playbook covers the repo-local C# LSP broker under `tools/TurnInlay.LspBroker`. The broker is non-product tooling for write-mode task worktrees; it is not a public runtime/control contract and it is not a global `turninlay-lsp` install.
 
 ## Scope
 
@@ -14,14 +14,14 @@ This playbook covers the repo-local C# LSP broker under `tools/OpenCodeAvalonia.
 Run from the task worktree root:
 
 ```bash
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- ensure --root <task-worktree> --solution OpenCodeAvalonia.sln
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- status --root <task-worktree> --solution OpenCodeAvalonia.sln
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- document-symbols --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- hover --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs 12 9
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- definition --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs 12 9
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- references --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs 12 9
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- diagnostics --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- stop --root <task-worktree> --solution OpenCodeAvalonia.sln
+dotnet run --project tools/TurnInlay.LspBroker -- ensure --root <task-worktree> --solution TurnInlay.sln
+dotnet run --project tools/TurnInlay.LspBroker -- status --root <task-worktree> --solution TurnInlay.sln
+dotnet run --project tools/TurnInlay.LspBroker -- document-symbols --root <task-worktree> --solution TurnInlay.sln src/Some/File.cs
+dotnet run --project tools/TurnInlay.LspBroker -- hover --root <task-worktree> --solution TurnInlay.sln src/Some/File.cs 12 9
+dotnet run --project tools/TurnInlay.LspBroker -- definition --root <task-worktree> --solution TurnInlay.sln src/Some/File.cs 12 9
+dotnet run --project tools/TurnInlay.LspBroker -- references --root <task-worktree> --solution TurnInlay.sln src/Some/File.cs 12 9
+dotnet run --project tools/TurnInlay.LspBroker -- diagnostics --root <task-worktree> --solution TurnInlay.sln src/Some/File.cs
+dotnet run --project tools/TurnInlay.LspBroker -- stop --root <task-worktree> --solution TurnInlay.sln
 ```
 
 `ensure` is the only command that starts a worker. Query commands fail closed when no matching worker state exists.
@@ -30,15 +30,15 @@ CLI line and character arguments are 1-based UTF-16 offsets. Output is compact J
 
 ## State And Security
 
-- Worker state lives under ignored `artifacts/oca-lsp/<worker-key>/` inside the task worktree.
+- Worker state lives under ignored `artifacts/turninlay-lsp/<worker-key>/` inside the task worktree.
 - The worker key includes canonical root, canonical solution, `csharp-ls` command/path/version, server args, and `.NET` version.
 - The state directory is made `0700` where supported; the worker token file is made `0600` where supported.
-- IPC binds to loopback TCP, requires `X-Oca-Lsp-Token` on every request, rejects unexpected `Host` and any `Origin`, and does not emit permissive CORS headers.
+- IPC binds to loopback TCP, requires `X-TurnInlay-Lsp-Token` on every request, rejects unexpected `Host` and any `Origin`, and does not emit permissive CORS headers.
 - Tokens must not be copied into URLs, command lines, environment variables, logs, normal output, plans, or final responses.
 
 ## Server Lifecycle
 
-- The default server is `csharp-ls --solution OpenCodeAvalonia.sln --loglevel warning` from the canonical task root.
+- The default server is `csharp-ls --solution TurnInlay.sln --loglevel warning` from the canonical task root.
 - `ensure` verifies `csharp-ls --version` and a local `.NET 10` SDK before worker startup.
 - The worker initializes LSP with task-root `rootUri` and `workspaceFolders`, explicit `processId`, `clientInfo`, minimal capabilities, and UTF-16-only position encoding.
 - The worker sends `initialized` after successful initialize and stops with LSP `shutdown` followed by `exit`.
@@ -54,7 +54,7 @@ Before semantic requests, the worker syncs changed `.cs` files with `didOpen` on
 Focused broker validation:
 
 ```bash
-dotnet test tests/OpenCodeAvalonia.LspBroker.Tests/OpenCodeAvalonia.LspBroker.Tests.csproj --filter "Speed!=Slow"
+dotnet test tests/TurnInlay.LspBroker.Tests/TurnInlay.LspBroker.Tests.csproj --filter "Speed!=Slow"
 ```
 
 Normal write validation still follows `docs/playbooks/test-selection.md`. The first broker slice has only fast unit/fake-server-style coverage and no `Risk=LspBroker` slow group.
@@ -63,4 +63,4 @@ Real smoke, when prerequisites are available and write-mode side effects are acc
 
 Record worker stderr separately from broker JSON success. With `csharp-ls 0.24`, repeated `Runtime.ServerStateLoop` `NullReferenceException` stderr has been observed during real smoke even when broker requests returned successful JSON and stop completed; treat that as mixed validation and a known non-blocking risk only if the coordinator accepts the triage. Do not describe such a smoke as fully clean without a clean rerun or deeper server-side explanation.
 
-Do not claim all language-server/toolchain side effects are repo-local unless an external audit proves it. Broker-owned state belongs under ignored `artifacts/oca-lsp/`, but `csharp-ls`, MSBuild, Roslyn, NuGet, and `dotnet` may touch global caches or temp paths such as `/tmp/MSBuildTemp*`.
+Do not claim all language-server/toolchain side effects are repo-local unless an external audit proves it. Broker-owned state belongs under ignored `artifacts/turninlay-lsp/`, but `csharp-ls`, MSBuild, Roslyn, NuGet, and `dotnet` may touch global caches or temp paths such as `/tmp/MSBuildTemp*`.

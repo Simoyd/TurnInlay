@@ -1,5 +1,7 @@
 # Agent Dispatch Prompt Standard
 
+> Historical maintainer procedure, not instructions for this distribution. See [Contributing](../../CONTRIBUTING.md).
+
 This note defines the repo-standard shape for Codex and sub-agent prompts.
 
 Current workflow correction, updated 2026-08-23: every write dispatch routes ordinary agents through parent `dev_local` plus permanent upstream filesystem `local` and states **no agent Internet mutation**. Reads/fetches and guarded exact-`local` fetch/push remain available. Older `origin/dev`, automatic publication, or Internet-closeout wording is superseded operator-route history.

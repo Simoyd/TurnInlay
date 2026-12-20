@@ -1,0 +1,230 @@
+using TurnInlay.Core;
+using TurnInlay.Runtime;
+
+namespace TurnInlay.ZellijSampleHost;
+
+internal enum ZellijSampleModelCatalogStatus
+{
+    Loading,
+    Loaded,
+    Empty,
+    BuiltInSidecarStartupFailed,
+    Failed,
+}
+
+internal sealed record ZellijSampleModelCatalog(
+    ZellijSampleModelCatalogStatus Status,
+    IReadOnlyList<ZellijSampleModelCatalogProvider> Providers,
+    TurnInlayModelSelection? CurrentModel,
+    string? ErrorMessage = null)
+{
+    public static ZellijSampleModelCatalog Loading { get; } = new(ZellijSampleModelCatalogStatus.Loading, Array.Empty<ZellijSampleModelCatalogProvider>(), null);
+
+    public bool HasRows => Providers.Any(provider => provider.Models.Count > 0);
+
+    public IEnumerable<ZellijSampleModelCatalogModel> Models => Providers.SelectMany(provider => provider.Models);
+
+    public static ZellijSampleModelCatalog FromCapabilities(TurnInlaySessionCapabilities capabilities)
+    {
+        if (capabilities.ProviderCatalogRouteState != TurnInlayRuntimeRouteSupport.Supported)
+        {
+            var message = capabilities.ProviderCatalogRouteState == TurnInlayRuntimeRouteSupport.Unsupported
+                ? "The OpenCode provider catalog route is unavailable for this runtime."
+                : "The OpenCode provider catalog response was unavailable or incompatible.";
+            return Failed(message);
+        }
+
+        var providers = capabilities.AvailableModels
+            .Where(static model => !string.IsNullOrWhiteSpace(model.ProviderId) && !string.IsNullOrWhiteSpace(model.ModelId))
+            .GroupBy(static model => model.ProviderId, StringComparer.Ordinal)
+            .Select(static group => new ZellijSampleModelCatalogProvider(
+                group.Key,
+                group.Select(static model => model.ProviderDisplayName).FirstOrDefault(static name => !string.IsNullOrWhiteSpace(name)) ?? group.Key,
+                group.Select(static model => new ZellijSampleModelCatalogModel(
+                    model.ProviderId,
+                    model.ModelId,
+                    string.IsNullOrWhiteSpace(model.DisplayName) ? model.ModelId : model.DisplayName,
+                    model.Variants.Where(static variant => !string.IsNullOrWhiteSpace(variant)).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ToArray()))
+                    .OrderBy(static model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(static model => model.ModelId, StringComparer.Ordinal)
+                    .ToArray()))
+            .OrderBy(static provider => provider.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static provider => provider.ProviderId, StringComparer.Ordinal)
+            .ToArray();
+
+        var currentModel = NormalizeSelection(capabilities.CurrentModel);
+        return providers.Length == 0
+            ? new ZellijSampleModelCatalog(ZellijSampleModelCatalogStatus.Empty, providers, currentModel)
+            : new ZellijSampleModelCatalog(ZellijSampleModelCatalogStatus.Loaded, providers, currentModel);
+    }
+
+    public static ZellijSampleModelCatalog Failed(string errorMessage) =>
+        new(ZellijSampleModelCatalogStatus.Failed, Array.Empty<ZellijSampleModelCatalogProvider>(), null, errorMessage);
+
+    public static ZellijSampleModelCatalog BuiltInSidecarStartupFailed(string errorMessage) =>
+        new(ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed, Array.Empty<ZellijSampleModelCatalogProvider>(), null, errorMessage);
+
+    public TurnInlayModelSelection? ResolveStartupDefault(out bool usedFirstRowFallback)
+    {
+        usedFirstRowFallback = false;
+        if (CurrentModel is not null && TryResolveSelection(CurrentModel, out var currentSelection))
+        {
+            return currentSelection;
+        }
+
+        var first = Models.FirstOrDefault();
+        if (first is null)
+        {
+            return null;
+        }
+
+        usedFirstRowFallback = true;
+        return new TurnInlayModelSelection(first.ProviderId, first.ModelId);
+    }
+
+    public bool TryResolveSelection(TurnInlayModelSelection selection, out TurnInlayModelSelection resolved)
+    {
+        var candidate = selection with { Variant = NormalizeVariant(selection.Variant) };
+        var model = Models.FirstOrDefault(model =>
+            string.Equals(model.ProviderId, candidate.ProviderId, StringComparison.Ordinal)
+            && string.Equals(model.ModelId, candidate.ModelId, StringComparison.Ordinal));
+        if (model is null)
+        {
+            resolved = candidate;
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(candidate.Variant))
+        {
+            resolved = candidate with { Variant = null };
+            return true;
+        }
+
+        resolved = candidate;
+        return model.Variants.Contains(candidate.Variant, StringComparer.Ordinal);
+    }
+
+    internal static TurnInlayModelSelection? NormalizeSelection(TurnInlayModelSelection? selection)
+    {
+        return string.IsNullOrWhiteSpace(selection?.ProviderId) || string.IsNullOrWhiteSpace(selection.ModelId)
+            ? null
+            : new TurnInlayModelSelection(selection.ProviderId, selection.ModelId, NormalizeVariant(selection.Variant));
+    }
+
+    private static string? NormalizeVariant(string? variant) => string.IsNullOrWhiteSpace(variant) ? null : variant;
+}
+
+internal sealed record ZellijSampleModelCatalogProvider(
+    string ProviderId,
+    string DisplayName,
+    IReadOnlyList<ZellijSampleModelCatalogModel> Models);
+
+internal sealed record ZellijSampleModelCatalogModel(
+    string ProviderId,
+    string ModelId,
+    string DisplayName,
+    IReadOnlyList<string> Variants);
+
+internal static class ZellijSampleModelCatalogLoader
+{
+    public static async Task<ZellijSampleModelCatalog> LoadAsync(
+        TurnInlayRuntimeConfiguration configuration,
+        string? storageRoot,
+        Func<TurnInlayRuntimeConfiguration, string?, CancellationToken, Task<TurnInlaySessionCapabilities>>? capabilityLoader,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (capabilityLoader is not null)
+            {
+                var capabilities = await capabilityLoader(configuration, storageRoot, cancellationToken).ConfigureAwait(false);
+                return ZellijSampleModelCatalog.FromCapabilities(capabilities);
+            }
+
+            await using var session = new TurnInlayRuntimeSession(configuration, storageRoot, TurnInlayPersistenceOptions.Disabled);
+            await session.InitializeAsync(cancellationToken).ConfigureAwait(false);
+            return ZellijSampleModelCatalog.FromCapabilities(await ReadStartupCatalogAsync(session, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (IsBuiltInSidecarStartupFailure(ex))
+            {
+                return ZellijSampleModelCatalog.BuiltInSidecarStartupFailed(CreateExceptionMessage(ex));
+            }
+
+            return ZellijSampleModelCatalog.Failed(CreateExceptionMessage(ex));
+        }
+    }
+
+    internal static async Task<TurnInlaySessionCapabilities> ReadStartupCatalogAsync(
+        ITurnInlaySession session, CancellationToken cancellationToken)
+    {
+        // The one-shot session would otherwise dispose its event subscription before cold plugins load.
+        // Use the CLI's five-second activation allowance, but wait for native updates, never poll.
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Observe()
+        {
+            var catalog = session.Capabilities;
+            if (catalog.ProviderCatalogRouteState != TurnInlayRuntimeRouteSupport.Supported
+                || catalog.AvailableModels.Count > 0 || session.State == TurnInlaySessionState.Faulted)
+                ready.TrySetResult();
+        }
+        void Changed(object? sender, TurnInlaySessionChangedEventArgs args) => Observe();
+
+        session.Changed += Changed;
+        try
+        {
+            Observe(); // Subscribe before checking so that an update cannot slip between them.
+            try { await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false); }
+            catch (TimeoutException) { /* A genuinely empty catalog uses normal setup/retry handling. */ }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (session.State == TurnInlaySessionState.Faulted)
+                throw new InvalidOperationException("Native catalog discovery stopped before activation.");
+            return session.Capabilities;
+        }
+        finally { session.Changed -= Changed; }
+    }
+
+    private static bool IsBuiltInSidecarStartupFailure(Exception exception)
+    {
+        return EnumerateExceptionChain(exception).Any(static current =>
+            current.GetType().FullName == "TurnInlay.Runtime.TurnInlayBuiltInSidecarStartupException"
+            || current.Message.Contains("Built-in OpenCode sidecar", StringComparison.OrdinalIgnoreCase)
+            || current.Message.Contains("Further built-in sidecar startup attempts are disabled", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string CreateExceptionMessage(Exception exception)
+    {
+        var messages = EnumerateExceptionChain(exception)
+            .Select(static current => current.Message)
+            .Where(static message => !string.IsNullOrWhiteSpace(message))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return messages.Length == 0 ? exception.GetType().Name : string.Join(" Inner failure: ", messages);
+    }
+
+    private static IEnumerable<Exception> EnumerateExceptionChain(Exception exception)
+    {
+        yield return exception;
+        if (exception is AggregateException aggregateException)
+        {
+            foreach (var inner in aggregateException.Flatten().InnerExceptions)
+            {
+                foreach (var current in EnumerateExceptionChain(inner))
+                {
+                    yield return current;
+                }
+            }
+
+            yield break;
+        }
+
+        if (exception.InnerException is not null)
+        {
+            foreach (var current in EnumerateExceptionChain(exception.InnerException))
+            {
+                yield return current;
+            }
+        }
+    }
+}

@@ -10,7 +10,7 @@ Set this literal boolean in **that private profile's** `sidecar-state/config/ope
 {
   "$schema": "https://opencode.ai/config.json",
   "experimental": {
-    "avalonia": {
+    "turninlay": {
       "native_api_access": true
     }
   }
@@ -21,9 +21,9 @@ Merge that property into existing configuration; do not replace unrelated settin
 
 The **sidecar bootstrap**, not Avalonia UI or a location plugin, reads the two profile-global files once. `opencode.jsonc` overrides `opencode.json` only when it supplies the permission; omission preserves the lower value. With neither value present access is off. The value must be a literal JSON boolean: strings, numbers, null, malformed JSONC, malformed permission objects and unreadable files reject startup without exposing file contents. No environment/file substitutions, project/ancestor/system config, remote policy or plugin transform can grant this permission.
 
-The former preview C# `AllowNativeApiAccess` property and user-facing `OPENCODE_AVALONIA_NATIVE_API_ACCESS` opt-in are removed, not alternative authorities. The same file-based decision applies to current-RID and managed-WSL profiles, Runtime/catalog startup and both sample hosts. Retire/restart the profile's owner to apply a change; ordinary OpenCode configuration can still hot-reload, but this process-lifetime permission does not. Existing raw API credentials remain valid until their owner retires.
+Neither a C# property nor an environment variable grants this permission. The same file-based decision applies to current-RID and managed-WSL profiles, Runtime/catalog startup and both sample hosts. Retire/restart the profile's owner to apply a change; ordinary OpenCode configuration can still hot-reload, but this process-lifetime permission does not. Existing raw API credentials remain valid until their owner retires.
 
-Central configuration and propagation are a separate operator/config-agent action. A tracked setting travels with the existing configuration repository; Runtime never rewrites or propagates it. Normal installed V2.2.5 ignores this unknown extension in its in-memory view while preserving it on disk during startup, config reads and the tested shell/MCP edits. Arbitrary file replacement, agent edits and future upstream versions are not universal preservation guarantees.
+Configuration is an operator action. Runtime never rewrites or propagates this setting. Use the new profile's own configuration; don't assume that unrelated tools or other OpenCode versions understand or preserve the custom extension.
 
 Default-off owners still acquire exclusive profile ownership but do not publish a connection grant. A client cannot bypass that choice by starting another server against the same profile. Access is per profile/server, not per pane or workspace; native location parameters are routing, not access restrictions.
 
@@ -31,14 +31,14 @@ Deploy the matching app, launcher and sidecar together, with older processes for
 
 ## Acquire A Connection Scope
 
-Use the `OpenCodeAvalonia.OpenCodeLauncher` helper staged with the corresponding app/artifacts:
+Use the `TurnInlay.SidecarLauncher` helper staged with the corresponding app/artifacts:
 
 ```text
-OpenCodeAvalonia.OpenCodeLauncher connect-current --root <app-or-artifact-root> --profile-root <private-profile>
-OpenCodeAvalonia.OpenCodeLauncher connect-managed-wsl --package-root <app-root> --state-label <label> --distro <Ubuntu-distro>
+TurnInlay.SidecarLauncher connect-current --root <app-or-artifact-root> --profile-root <private-profile>
+TurnInlay.SidecarLauncher connect-managed-wsl --package-root <app-root> --state-label <label> --distro <Ubuntu-distro>
 ```
 
-For a Linux framework-dependent build, invoke `dotnet <path>/OpenCodeAvalonia.OpenCodeLauncher.dll` with the same arguments. The Windows helper uses the adjacent installed .NET runtime. Managed WSL invocation is Windows-native/operator-owned, never WSL-to-Windows interop.
+For a Linux framework-dependent build, invoke `dotnet <path>/TurnInlay.SidecarLauncher.dll` with the same arguments. The Windows helper uses the adjacent installed .NET runtime. Managed WSL invocation is Windows-native/operator-owned, never WSL-to-Windows interop.
 
 The caller must redirect stdin, stdout and preferably stderr separately. Keep stdin open while using the connection. Read exactly one JSON line from stdout; do not copy it into logs, a terminal, Git, screenshots or telemetry. Do not merge stderr into the JSON stream.
 
@@ -46,13 +46,13 @@ EOF during acquisition cancels startup instead of publishing a late grant. Failu
 
 The helper validates the exact selected artifact. If the profile is unowned it starts a contained foreground sidecar; otherwise it borrows only an opted-in, authenticated, same-source/hash/RID owner. It does not use native shared-service `ensure`, stop/restart another owner, accept an ambient executable, or replace an incompatible server. Startup/disabled/incompatible contention fails closed. No command starts a second application database owner.
 
-Current-RID profile selection is `--profile-root`, then `OPENCODE_AVALONIA_ENVIRONMENT_ROOT`, then Runtime's private default. **An artifact root does not select a package's profile.** Supply the actual profile explicitly:
+Current-RID profile selection is `--profile-root`, then `TURNINLAY_ENVIRONMENT_ROOT`, then Runtime's private default. **An artifact root does not select a package's profile.** Supply the actual profile explicitly:
 
 | Target | Profile |
 | --- | --- |
-| Windows source-dev | `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/sidecar-state` |
-| Windows installed label | `%LOCALAPPDATA%/OpenCodeAvalonia/<installId>/sidecar-state` |
-| Managed WSL | `$HOME/.local/state/opencodeavalonia/<label>/sidecar-state` in the selected distro; the command takes the label, not a Windows path |
+| Windows source-dev | `%LOCALAPPDATA%/TurnInlay/source-dev/sidecar-state` |
+| Windows installed label | `%LOCALAPPDATA%/TurnInlay/<installId>/sidecar-state` |
+| Managed WSL | `$HOME/.local/state/turninlay/<label>/sidecar-state` in the selected distro; the command takes the label, not a Windows path |
 
 ### Connection Envelope
 

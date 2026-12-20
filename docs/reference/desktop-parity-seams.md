@@ -4,9 +4,9 @@ This is a source/seam classification, not platform or release acceptance. See [a
 
 ## Mental Model
 
-OpenCode Desktop and OpenCodeAvalonia consume native runtime HTTP/SSE. Desktop's IPC exists for its web/native shell split; Avalonia/.NET does not need that IPC layer to consume Runtime or host callbacks. Reusable parity means one embedded operator session and its runtime foundation, not a permanent one-to-one wrapper for every upstream route or an Avalonia clone of Desktop.
+OpenCode Desktop and TurnInlay consume native runtime HTTP/SSE. Desktop's IPC exists for its web/native shell split; Avalonia/.NET does not need that IPC layer to consume Runtime or host callbacks. Reusable parity means one embedded operator session and its runtime foundation, not a permanent one-to-one wrapper for every upstream route or an Avalonia clone of Desktop.
 
-| Concern | Current OpenCodeAvalonia seam |
+| Concern | Current TurnInlay seam |
 | --- | --- |
 | Process topology | Compatible built-in sessions share one validated custom sidecar through private Runtime leases; hosts do not supply a singleton endpoint. |
 | Event delivery | Manager-owned `/api/event`, exact location/session routing and native sequence-bearing reconciliation. |

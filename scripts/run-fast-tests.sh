@@ -34,7 +34,7 @@ done
 
 printf 'Running canonical fast selection with bounded host supervision.\n'
 run_test_watchdog "fast-suite" "480s" \
-  dotnet test "$repo_root/OpenCodeAvalonia.sln" \
+  dotnet test "$repo_root/TurnInlay.sln" \
     -m:1 \
     --blame-hang-timeout 90s \
     --blame-hang-dump-type none \

@@ -1,5 +1,7 @@
 # Docs Maintenance Playbook
 
+> Historical maintainer procedure, not instructions for this distribution. See [Contributing](../../CONTRIBUTING.md).
+
 Use this playbook when repo docs become noisy, stale, or contradictory.
 
 ## Principles

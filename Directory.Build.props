@@ -1,28 +1,31 @@
 <Project>
   <PropertyGroup>
     <BuildInParallel>false</BuildInParallel>
-    <OpenCodeAvaloniaPackageVersion>0.1.0-preview.1</OpenCodeAvaloniaPackageVersion>
+    <TurnInlayPackageVersion>0.1.0-preview.1</TurnInlayPackageVersion>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OpenCodeAvalonia.Core' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Runtime' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Controls'">
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'TurnInlay.Core' Or '$(MSBuildProjectName)' == 'TurnInlay.Runtime' Or '$(MSBuildProjectName)' == 'TurnInlay.Controls'">
     <IsPackable>true</IsPackable>
-    <PackageVersion>$(OpenCodeAvaloniaPackageVersion)</PackageVersion>
-    <Authors>OpenCodeAvalonia contributors</Authors>
-    <Company>OpenCodeAvalonia contributors</Company>
+    <PackageVersion>$(TurnInlayPackageVersion)</PackageVersion>
+    <Authors>TurnInlay contributors</Authors>
+    <Company>TurnInlay contributors</Company>
     <Description>Experimental alpha OpenCode-backed Avalonia/.NET control and runtime foundation for education and evaluation.</Description>
     <PackageTags>opencode;avalonia;ai;developer-tools;ade;dotnet</PackageTags>
-    <PackageProjectUrl>https://github.com/Simoyd/OpenCodeAvalonia</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/Simoyd/OpenCodeAvalonia</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/Simoyd/TurnInlay</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Simoyd/TurnInlay</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <!-- A checkout's path and origin are not public package provenance. -->
+    <DeterministicSourcePaths Condition="'$(Configuration)' == 'Release'">true</DeterministicSourcePaths>
+    <EnableSourceLink Condition="'$(Configuration)' == 'Release'">false</EnableSourceLink>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'OpenCodeAvalonia.Core' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Runtime' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Controls'">
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'TurnInlay.Core' Or '$(MSBuildProjectName)' == 'TurnInlay.Runtime' Or '$(MSBuildProjectName)' == 'TurnInlay.Controls'">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
     <None Include="$(MSBuildThisFileDirectory)NOTICE" Pack="true" PackagePath="\" />
   </ItemGroup>

@@ -1,5 +1,7 @@
 # Codex Workflow Quick Reference
 
+> Historical maintainer procedure, not instructions for this distribution. See [Contributing](../../CONTRIBUTING.md).
+
 `AGENTS.md` is the canonical repo operating contract. This playbook is a derivative quick reference for Codex-style agents and must not override `AGENTS.md`, current decision records, `docs/architecture/current-state.md`, or `plans/README.md`.
 
 For reusable protected-root, task-worktree, task-branch, merge-to-integration, cleanup, and handoff procedure, load and follow the `worktree-flow` skill. Use `AGENTS.md` for OpenCodeAvalonia-specific WSL paths, integration ref, validation commands, and product boundaries.

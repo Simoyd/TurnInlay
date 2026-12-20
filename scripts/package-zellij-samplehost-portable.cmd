@@ -11,8 +11,8 @@ set "SCRIPT_DIR=%CD%"
 set "REPO_ROOT=%SCRIPT_DIR%\.."
 set "PACKAGING_SCRIPT=%SCRIPT_DIR%\package-zellij-samplehost-portable.ps1"
 
-if not exist "%REPO_ROOT%\OpenCodeAvalonia.sln" (
-    echo Packaging wrapper did not resolve the OpenCodeAvalonia repo root: %REPO_ROOT% 1>&2
+if not exist "%REPO_ROOT%\TurnInlay.sln" (
+    echo Packaging wrapper did not resolve the TurnInlay repo root: %REPO_ROOT% 1>&2
     popd >nul
     exit /b 1
 )

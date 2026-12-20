@@ -71,7 +71,7 @@ $resolvedRepoRoot = [System.IO.Path]::GetFullPath($RepoSourceRoot).TrimEnd(
     [System.IO.Path]::DirectorySeparatorChar,
     [System.IO.Path]::AltDirectorySeparatorChar)
 if ([string]::IsNullOrWhiteSpace($resolvedRepoRoot)) {
-    throw "RepoSourceRoot must identify an OpenCodeAvalonia checkout containing OpenCodeAvalonia.sln."
+    throw "RepoSourceRoot must identify a TurnInlay checkout containing TurnInlay.sln."
 }
 
 $checkoutIdentity = ConvertTo-CheckoutIdentity $resolvedRepoRoot
@@ -81,8 +81,8 @@ if ($CheckoutIdentityOnly) {
 }
 
 if (
-    -not (Test-Path -LiteralPath (Join-Path $resolvedRepoRoot "OpenCodeAvalonia.sln") -PathType Leaf)) {
-    throw "RepoSourceRoot must identify an OpenCodeAvalonia checkout containing OpenCodeAvalonia.sln."
+    -not (Test-Path -LiteralPath (Join-Path $resolvedRepoRoot "TurnInlay.sln") -PathType Leaf)) {
+    throw "RepoSourceRoot must identify a TurnInlay checkout containing TurnInlay.sln."
 }
 
 $sha256 = [System.Security.Cryptography.SHA256]::Create()
@@ -95,7 +95,7 @@ finally {
 }
 
 $checkoutKey = [System.BitConverter]::ToString($identityHash, 0, 8).Replace("-", "").ToLowerInvariant()
-$artifactRoot = Join-Path $artifactBase "OpenCodeAvalonia/dotnet-artifacts/$checkoutKey/$Route"
+$artifactRoot = Join-Path $artifactBase "TurnInlay/dotnet-artifacts/$checkoutKey/$Route"
 
 if ($Ensure) {
     if (Test-Path -LiteralPath $artifactRoot -PathType Leaf) {

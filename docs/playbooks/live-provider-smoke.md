@@ -1,6 +1,6 @@
 # Live Provider Headless Smoke
 
-`tools/OpenCodeAvalonia.LiveSmoke` is a manual, opt-in real-provider observation utility. It starts the repo-selected current-RID custom sidecar, attaches a real runtime session to a rendered Avalonia.Headless `OpenCodeControl`, submits one explicitly supplied parent prompt, and writes ignored local evidence under `artifacts/live-smoke/`. An explicitly requested `--stop-on-generic-task` observation can abort the active run as soon as the rendered control shows a completed generic `Tool — task:` row without an activity summary.
+`tools/TurnInlay.LiveSmoke` is a manual, opt-in real-provider observation utility. It starts the repo-selected current-RID custom sidecar, attaches a real runtime session to a rendered Avalonia.Headless `AgentSessionView`, submits one explicitly supplied parent prompt, and writes ignored local evidence under `artifacts/live-smoke/`. An explicitly requested `--stop-on-generic-task` observation can abort the active run as soon as the rendered control shows a completed generic `Tool — task:` row without an activity summary.
 
 It is not a semantic pass/fail test, CI test, model-response evaluator, scorecard, replay fixture, golden-answer harness, or substitute for the canonical fast/slow suites. It records actual provider/runtime/control behavior without requiring response wording, tool use, child Tasks, secondary lines, or a prescribed event sequence.
 
@@ -12,18 +12,18 @@ Candidate B implementation/QA closure does not require a provider invocation. It
 - Expect real provider usage and normal agent/tool effects inside the selected workspace. Use only a workspace the operator authorizes.
 - The default exact run target is primary agent `build`, model `openai/gpt-5.6-luna`, variant `low`. Catalog absence or mismatch fails closed; the utility never substitutes another agent/model/variant.
 - The default workspace is `/home/operator/source/repos/chat`. There is no default prompt: omitting or blanking `--prompt` is a command-line error before sidecar/profile startup.
-- The default source profile is `~/.local/state/opencodeavalonia/source-dev`. It must already contain propagated `sidecar-state/config/opencode.json` and `sidecar-state/data/auth.json`.
+- The default source profile is `~/.local/state/turninlay/source-dev`. It must already contain propagated `sidecar-state/config/opencode.json` and `sidecar-state/data/auth.json`.
 - Source config/auth are read-only inputs. Each run copies operational config content and auth into a unique metadata-owned environment under ignored `artifacts/live-smoke/`; auth contents are never printed and Unix auth mode is owner read/write.
 - The run-local profile disables project config so the selected source profile remains the configuration authority for the proof.
-- Do not stage or share generated evidence without reviewing it. Screenshots and `evidence.json` can contain prompt/assistant text. After the authorized cleanup destination contains the source (`dev_local` for primary closeout, retained task for same-prompt worker consolidation), guarded cleanup deletes that source worktree's entire ignored `artifacts/live-smoke/` tree only when exact-path, tracked-content, nested-Git and link/reparse guards pass. Preserve required sanitized proof in the retained task first; deliberately export raw evidence only when the operator explicitly needs it. Retained-task output is not a worker-cleanup target.
+- Keep `artifacts/live-smoke/` private. Screenshots and `evidence.json` can contain prompt/assistant text. Never commit them. Review and sanitize any observations before sharing.
 
 ## Authorized Run
 
 The explicit sidecar-ensure property keeps sidecar provisioning opt-in; ordinary solution builds do not run the smoke or provision its app-local sidecar:
 
 ```bash
-dotnet run --project tools/OpenCodeAvalonia.LiveSmoke/OpenCodeAvalonia.LiveSmoke.csproj \
-  -p:OpenCodeAvaloniaLiveSmokeEnsureSidecar=true -- \
+dotnet run --project tools/TurnInlay.LiveSmoke/TurnInlay.LiveSmoke.csproj \
+  -p:TurnInlayLiveSmokeEnsureSidecar=true -- \
   --workspace /home/operator/source/repos/chat \
   --prompt "<exact authorized prompt>" \
   --agent build \
@@ -52,7 +52,7 @@ The ensure step uses the same selected-source/current-RID artifact route as Debu
 Use `--sidecar-root <path>` only for an exact repo-selected custom artifact. Other options are listed by:
 
 ```bash
-dotnet run --no-build --project tools/OpenCodeAvalonia.LiveSmoke/OpenCodeAvalonia.LiveSmoke.csproj -- --help
+dotnet run --no-build --project tools/TurnInlay.LiveSmoke/TurnInlay.LiveSmoke.csproj -- --help
 ```
 
 ## Evidence And Acceptance
@@ -70,7 +70,7 @@ The command returns operational success when all of these are true:
 3. the single prompt submission is accepted and either the runtime returns to a terminal ready state after observed run activity or the explicitly requested generic-Task stop condition is rendered and the active run is aborted;
 4. rendered frames can be captured from the real control.
 
-Each frame also records the latest `OpenCodeControl.SessionStateChanged` state/status and publication count beside the authoritative Runtime state. This is mechanical lifecycle evidence for host caches such as Zellij's pane state; it does not replace the attached session as the close-decision authority.
+Each frame also records the latest `AgentSessionView.SessionStateChanged` state/status and publication count beside the authoritative Runtime state. This is mechanical lifecycle evidence for host caches such as Zellij's pane state; it does not replace the attached session as the close-decision authority.
 
 Response metadata, visible text, child lifecycle/activity state, and event provenance are observations, not semantic acceptance criteria. Without `--stop-on-generic-task`, `--verify-transcript-regions`, or `--verify-repeated-compaction-regions`, a run can complete even if the response is empty, the requested behavior does not occur, or a child Task is not created. The generic-Task flag checks only its exact rendered mechanical symptom. The transcript-region flag checks manual-compaction settlement, pre-follow-up compact-region presence, nested region structure, expansion, and Runtime-owned selected-region projection. The repeated-compaction flag checks exact descriptor count and assigned prompt presence in each independently recalled partition, then verifies the second region's exact preceding source summary has canonical reasoning and Markdown heading/list structure plus a working whole-message Copy action. None of these modes evaluates model-response meaning.
 

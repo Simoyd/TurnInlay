@@ -1,1 +1,1 @@
-dotnet run --project samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj -- %*
+dotnet run --project samples/TurnInlay.ZellijSampleHost/TurnInlay.ZellijSampleHost.csproj -- %*

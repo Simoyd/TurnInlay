@@ -73,23 +73,6 @@ with tempfile.TemporaryDirectory(dir=root / "artifacts") as tmp:
     install(blocked=b"existing hooks")
     assert existing.read_text() == "#!/bin/sh\nexit 0\n"
     existing.unlink()
-    # A move preserves the Git admin ID. A missing include target must not
-    # leave a stale entry for that ID or release one belonging to a sibling.
-    linked = repo / "OpenCodeAvalonia-first"
-    moved = repo / "OpenCodeAvalonia-second"
-    git("worktree", "add", "-q", "-b", "ai/first", linked, "main")
-    run("bash", "-c", 'cd "$1" && python3 -I "$2" install', "_", linked, guard)
-    git("worktree", "move", linked, moved)
-    admin = Path(os.fsdecode(git("-C", moved, "rev-parse", "--absolute-git-dir")))
-    (admin / "oca-privacy/config").unlink()
-    run("bash", "-ec", '''
-        source "$1"
-        scope="$(oca_task_hook_scope "$2")"
-        test "$scope" = "$3"
-        git worktree remove "$2"
-        oca_release_task_hooks "$PWD" "$scope"
-    ''', "_", root / "scripts/agent-workflow-local.sh", moved, admin)
-    assert b"includeif" not in git("config", "--local", "--name-only", "--list").lower()
     install()
     install()
     git("push", "-q", remote, "main")
@@ -131,6 +114,7 @@ with tempfile.TemporaryDirectory(dir=root / "artifacts") as tmp:
     git("push", "-q", remote, "main")
 
     for name in (".env.local", "private.key", "credentials.json", "auth.json", "opencode.jsonc",
+                 "native-api.json", "shell-state.json", "opencode-v2.db", "opencode-v2.db-wal", "opencode-v2.db-shm",
                  "bearer-token", "windows-dump-token", "opencode-merge-fragment.json"):
         assert git("check-ignore", "--", name) == name.encode()
         (repo / name).write_text("0a" * 32)

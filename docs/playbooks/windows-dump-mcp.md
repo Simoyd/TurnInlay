@@ -210,7 +210,7 @@ Windows-native start from the managed delivery, as the same ordinary user, is:
 When updating, stop the old server and copy the **whole** managed delivery outside
 the state directory. Preserve the existing endpoint, token, settings and dumps:
 
-- `%LOCALAPPDATA%\OpenCodeAvalonia\DumpMcp\state` — includes `bearer-token` and `server.json`.
+- `%LOCALAPPDATA%\TurnInlay\DumpMcp\state` — includes `bearer-token` and `server.json`.
 - Previously imported inbox files, if present, are just existing dump files now;
   their paths can be opened directly. No files are moved or deleted during upgrade.
 
@@ -260,9 +260,9 @@ SOS values were blank, not that SOS rendered Unicode successfully.
 These commands are for changing/validating the bridge, not prerequisites for using it:
 
 ```bash
-dotnet test tests/OpenCodeAvalonia.DumpMcp.Tests/OpenCodeAvalonia.DumpMcp.Tests.csproj -m:1
+dotnet test tests/TurnInlay.DumpMcp.Tests/TurnInlay.DumpMcp.Tests.csproj -m:1
 bash scripts/run-fast-tests.sh
-bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh
+bash tools/TurnInlay.DumpMcp/publish-portable.sh
 ```
 
 Run from the assigned WSL task worktree. Delivery is `artifacts/dump-mcp/delivery/`;

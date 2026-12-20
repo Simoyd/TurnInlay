@@ -4,7 +4,7 @@
 
 The reported Markdown target was relative (with spaces and a `:line` suffix). Runtime already reduced native moves into its current execution directory, but Controls resolved default opens only against the original configured workspace. DebugHost's bridge used the same root-only fallback. No upstream change was needed.
 
-The repair exposes Runtime's existing directory through `IOpenCodeSession.ExecutionDirectory` and captures it in `OpenCodeExternalOpenRequest.ExecutionDirectory` before invoking callbacks. The shared default opener prefers this captured base. Host callbacks retain raw targets and line information. No polling, click-time HTTP fetch, location cache, session restart, layout change or workspace reassignment is added. The root-only resolution assumption is replaced; obsolete subsystems to delete: none.
+The repair exposes Runtime's existing directory through `ITurnInlaySession.ExecutionDirectory` and captures it in `TurnInlayExternalOpenRequest.ExecutionDirectory` before invoking callbacks. The shared default opener prefers this captured base. Host callbacks retain raw targets and line information. No polling, click-time HTTP fetch, location cache, session restart, layout change or workspace reassignment is added. The root-only resolution assumption is replaced; obsolete subsystems to delete: none.
 
 ## Decisions for review
 

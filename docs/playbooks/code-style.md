@@ -17,7 +17,7 @@ This playbook captures current C#/.NET/Avalonia style expectations for agents. I
 ## Types And Data Models
 - Use records for immutable facts, DTOs, value-style options, and snapshot/contract data.
 - Use classes for services, stateful runtime/control behavior, Avalonia controls/view models, and mutable UI state.
-- Keep raw upstream/OpenCode payloads behind runtime parsing/adapters. Public contracts should expose normalized OpenCodeAvalonia types.
+- Keep raw upstream/OpenCode payloads behind runtime parsing/adapters. Public contracts should expose normalized TurnInlay types.
 - Do not add public placeholders, fake capability rows, temporary product seams, or broad wrapper surfaces for upstream APIs without concrete current task authority and supported-path justification; a plan alone is not that authority.
 
 ## Async, Cancellation, And Disposal
@@ -46,7 +46,7 @@ This playbook captures current C#/.NET/Avalonia style expectations for agents. I
 - Prefer `UserControl` for the reusable control unless templating/styling needs justify a custom control.
 - Keep Avalonia-specific code at the control layer; upstream/runtime seams should stay UI-platform-neutral where possible.
 - Prefer resource keys, style classes, and reusable tokens for repeated colors, spacing, typography, and brushes.
-- Keep selectors and style class names consistent with existing `OpenCodeControl` resource dictionaries.
+- Keep selectors and style class names consistent with existing `AgentSessionView` resource dictionaries.
 - Do not force host-side template forks for routine theming; expose styleable properties/resources when adjacent work needs them.
 - Preserve transcript density: compact rows, minimal padding, bounded caches, and virtualization-friendly projection are guardrails.
 - Include obvious accessibility affordances when touching UI, such as automation names, keyboard reachability, visible focus, and non-hover alternatives for required actions. Formal accessibility validation remains post-RC unless an active plan opts in.

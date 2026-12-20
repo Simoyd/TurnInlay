@@ -21,7 +21,7 @@ The goal is to decide how the first OpenCode-backed session adapter should talk 
 
 Concrete mental model:
 
-`Host app -> OpenCodeControl -> adapter -> OpenCode runtime/server -> model provider`
+`Host app -> AgentSessionView -> adapter -> OpenCode runtime/server -> model provider`
 
 The immediate strategy question is: what should that adapter talk to first, where should that code live, and how much of that seam should stay hidden behind the control API?
 
@@ -42,7 +42,7 @@ The immediate strategy question is: what should that adapter talk to first, wher
 - support cancellation
 - expose capability metadata needed by the first control slice
 
-These are the minimum outcomes needed to unlock `OpenCodeAvalonia.Core` contracts and the first `OpenCodeControl` slice.
+These are the minimum outcomes needed to unlock `TurnInlay.Core` contracts and the first `AgentSessionView` slice.
 
 ## Primary Decision Groups
 
@@ -118,7 +118,7 @@ Possible inputs:
 
 Decision impact:
 - determines whether the adapter is host-friendly or too opinionated
-- determines what can remain stable in `IOpenCodeSession`
+- determines what can remain stable in `ITurnInlaySession`
 
 Current lean:
 - the host should provide identity and policy inputs explicitly
@@ -145,7 +145,7 @@ Likely deferred unless easy:
 - broader workspace restore flows
 
 Decision impact:
-- controls scope for `OpenCodeAvalonia.Core`
+- controls scope for `TurnInlay.Core`
 - determines whether the first control slice is small and finishable
 
 Reviewed outcome:
@@ -167,7 +167,7 @@ Likely adapter-internal:
 - normalization of upstream event names into control-facing state
 
 Decision impact:
-- shapes `IOpenCodeHostBridge`
+- shapes `ITurnInlayHostBridge`
 - prevents product code from silently becoming a shell framework
 
 ### 7. Packaging Boundary
@@ -183,7 +183,7 @@ Decision impact:
 - affects how much host-specific policy can leak into the first implementation
 
 Reviewed outcome:
-- `OpenCodeAvalonia.Runtime` is a first-wave supported product assembly
+- `TurnInlay.Runtime` is a first-wave supported product assembly
 - self-contained downstream UX should come from repo-owned runtime packaging first
 - runtime assets should remain outside the control package boundary even if they are bundled by this repo initially
 - the design should preserve a future pivot to an upstream dependency if one becomes available

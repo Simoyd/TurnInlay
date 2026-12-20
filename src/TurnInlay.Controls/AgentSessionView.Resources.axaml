@@ -1,0 +1,204 @@
+<ResourceDictionary
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:media="using:Avalonia.Media"
+    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+  <media:SolidColorBrush x:Key="AgentSessionViewBackgroundBrush" Color="#151922" />
+  <media:SolidColorBrush x:Key="AgentSessionViewPanelBrush" Color="#1B202A" />
+  <media:SolidColorBrush x:Key="AgentSessionViewPanelElevatedBrush" Color="#202631" />
+  <media:SolidColorBrush x:Key="AgentSessionViewPanelSubtleBrush" Color="#171C25" />
+  <media:SolidColorBrush x:Key="AgentSessionViewStrokeBrush" Color="#303846" />
+  <media:SolidColorBrush x:Key="AgentSessionViewStrokeSoftBrush" Color="#26303D" />
+  <media:SolidColorBrush x:Key="AgentSessionViewTextBrush" Color="#E8ECF2" />
+  <media:SolidColorBrush x:Key="AgentSessionViewTextMutedBrush" Color="#9AA6B4" />
+  <media:SolidColorBrush x:Key="AgentSessionViewTextFaintBrush" Color="#6F7B89" />
+  <media:SolidColorBrush x:Key="AgentSessionViewAccentBrush" Color="#7AA2F7" />
+  <media:SolidColorBrush x:Key="AgentSessionViewAccentStrongBrush" Color="#8CB4FF" />
+  <media:SolidColorBrush x:Key="AgentSessionViewAccentPressedBrush" Color="#6087D8" />
+  <media:SolidColorBrush x:Key="AgentSessionViewComposerBrush" Color="#20252E" />
+  <media:SolidColorBrush x:Key="AgentSessionViewComposerInputBrush" Color="#1A1F28" />
+  <media:SolidColorBrush x:Key="AgentSessionViewComposerPromptBackgroundBrush" Color="#171C25" />
+  <media:SolidColorBrush x:Key="AgentSessionViewComposerPromptBorderBrush" Color="#303846" />
+  <media:SolidColorBrush x:Key="AgentSessionViewComposerPromptPointerOverBackgroundBrush" Color="#1D2531" />
+  <media:SolidColorBrush x:Key="AgentSessionViewComposerPromptPointerOverBorderBrush" Color="#435066" />
+  <media:SolidColorBrush x:Key="AgentSessionViewComposerPromptFocusedBackgroundBrush" Color="#1A2333" />
+  <media:SolidColorBrush x:Key="AgentSessionViewComposerPromptFocusedBorderBrush" Color="#7AA2F7" />
+  <media:SolidColorBrush x:Key="AgentSessionViewAttachmentBackgroundBrush" Color="#27313F" />
+  <media:SolidColorBrush x:Key="AgentSessionViewToolBackgroundBrush" Color="#202B39" />
+  <media:SolidColorBrush x:Key="AgentSessionViewApprovalBackgroundBrush" Color="#2D2417" />
+  <media:SolidColorBrush x:Key="AgentSessionViewApprovalStrokeBrush" Color="#6C5128" />
+  <media:SolidColorBrush x:Key="AgentSessionViewQuestionBackgroundBrush" Color="#172A3A" />
+  <media:SolidColorBrush x:Key="AgentSessionViewQuestionStrokeBrush" Color="#2C5877" />
+  <media:SolidColorBrush x:Key="AgentSessionViewErrorStrokeBrush" Color="#7A3448" />
+  <media:SolidColorBrush x:Key="AgentSessionViewErrorTextBrush" Color="#FFB7C8" />
+  <media:SolidColorBrush x:Key="AgentSessionViewCodeBackgroundBrush" Color="#111821" />
+  <media:SolidColorBrush x:Key="AgentSessionViewPopupBackgroundBrush" Color="#111821" />
+  <media:SolidColorBrush x:Key="AgentSessionViewPopupStrokeBrush" Color="#435066" />
+  <media:SolidColorBrush x:Key="AgentSessionViewOverlayStrokeBrush" Color="#2B3A4F" />
+  <media:SolidColorBrush x:Key="AgentSessionViewGhostPointerOverBackgroundBrush" Color="#242B36" />
+  <media:SolidColorBrush x:Key="AgentSessionViewSelectorPointerOverBackgroundBrush" Color="#17202C" />
+  <media:SolidColorBrush x:Key="AgentSessionViewSelectorPointerOverStrokeBrush" Color="#273344" />
+  <media:SolidColorBrush x:Key="AgentSessionViewToolStrokeBrush" Color="#2F4053" />
+  <media:SolidColorBrush x:Key="AgentSessionViewTranscriptDetailBackgroundBrush" Color="#17202A" />
+  <media:SolidColorBrush x:Key="AgentSessionViewTranscriptTextBackgroundBrush" Color="#1A202A" />
+  <media:SolidColorBrush x:Key="AgentSessionViewMarkdownQuoteBackgroundBrush" Color="#202B38" />
+  <media:SolidColorBrush x:Key="AgentSessionViewMarkdownQuoteStrokeBrush" Color="#536986" />
+  <media:SolidColorBrush x:Key="AgentSessionViewMarkdownCodeStrokeBrush" Color="#2A3442" />
+  <media:SolidColorBrush x:Key="AgentSessionViewToolErrorBackgroundBrush" Color="#2A1821" />
+  <media:SolidColorBrush x:Key="AgentSessionViewInfoCardBackgroundBrush" Color="#182130" />
+  <media:SolidColorBrush x:Key="AgentSessionViewInfoCardStrokeBrush" Color="#314156" />
+  <media:SolidColorBrush x:Key="AgentSessionViewReasoningBrush" Color="#9AA6B4" />
+  <sys:Double x:Key="ScrollBarSize">14</sys:Double>
+  <media:SolidColorBrush x:Key="ScrollBarBackground" Color="#10151E" />
+  <media:SolidColorBrush x:Key="ScrollBarBackgroundPointerOver" Color="#151B25" />
+  <media:SolidColorBrush x:Key="ScrollBarTrackFill" Color="#141A24" />
+  <media:SolidColorBrush x:Key="ScrollBarTrackFillPointerOver" Color="#192231" />
+  <media:SolidColorBrush x:Key="ScrollBarTrackStroke" Color="#222B38" />
+  <media:SolidColorBrush x:Key="ScrollBarTrackStrokePointerOver" Color="#2C3748" />
+  <media:SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#566274" />
+  <media:SolidColorBrush x:Key="ScrollBarThumbBackgroundColor" Color="#657287" />
+  <media:SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#7A8AA4" />
+  <media:SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#8CA0BF" />
+  <media:SolidColorBrush x:Key="ScrollViewerScrollBarsSeparatorBackground" Color="#202835" />
+  <Thickness x:Key="AgentSessionViewButtonPadding">12,7</Thickness>
+  <sys:Double x:Key="AgentSessionViewButtonMinHeight">34</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerPrimaryActionPadding">5,0</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerPrimaryActionMinHeight">20</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerPrimaryActionMinWidth">46</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerSecondaryActionPadding">5,1</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerSecondaryActionMinHeight">24</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerSecondaryActionFontSize">12</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerSelectorPadding">4,1</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerSelectorMinHeight">24</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerSelectorFontSize">12</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerSelectorLineHeight">20</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerAgentSelectorWidth">84</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerRunTargetMaxWidth">220</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerRunTargetContentGap">4</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerRunTargetFlyoutWidth">360</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerRunTargetFlyoutPadding">10</Thickness>
+  <Thickness x:Key="AgentSessionViewGhostButtonPadding">8,4</Thickness>
+  <sys:Double x:Key="AgentSessionViewGhostButtonMinHeight">28</sys:Double>
+  <Thickness x:Key="AgentSessionViewToolDetailTogglePadding">6,2</Thickness>
+  <sys:Double x:Key="AgentSessionViewToolDetailToggleMinHeight">24</sys:Double>
+  <Thickness x:Key="AgentSessionViewSelectorPadding">10,5</Thickness>
+  <sys:Double x:Key="AgentSessionViewSelectorMinHeight">34</sys:Double>
+  <CornerRadius x:Key="AgentSessionViewSelectorCornerRadius">10</CornerRadius>
+  <CornerRadius x:Key="AgentSessionViewPillCornerRadius">999</CornerRadius>
+  <Thickness x:Key="AgentSessionViewTextBoxPadding">12,9</Thickness>
+  <Thickness x:Key="AgentSessionViewComposerTextBoxPadding">3,0,3,2</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerTextPresenterTopTrim">-1</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerTextBoxMinHeight">0</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerTextBoxLineHeight">20</sys:Double>
+  <sys:Int32 x:Key="AgentSessionViewComposerTextBoxMinLines">2</sys:Int32>
+  <sys:Int32 x:Key="AgentSessionViewComposerTextBoxMaxLines">7</sys:Int32>
+  <Thickness x:Key="AgentSessionViewVerticalScrollBarMargin">2,0,0,0</Thickness>
+  <Thickness x:Key="AgentSessionViewHorizontalScrollBarMargin">0,2,0,0</Thickness>
+  <Thickness x:Key="AgentSessionViewChromePadding">12</Thickness>
+  <sys:Double x:Key="AgentSessionViewChromeRowSpacing">0</sys:Double>
+  <Thickness x:Key="AgentSessionViewToolbarPadding">4,2</Thickness>
+  <sys:Double x:Key="AgentSessionViewToolbarRowSpacing">0</sys:Double>
+  <sys:Double x:Key="AgentSessionViewHeaderInlineGap">4</sys:Double>
+  <sys:Double x:Key="AgentSessionViewHeaderIdentityGap">4</sys:Double>
+  <sys:Double x:Key="AgentSessionViewHeaderContextMaxWidth">128</sys:Double>
+  <sys:Double x:Key="AgentSessionViewStatusDotSize">6</sys:Double>
+  <sys:Double x:Key="AgentSessionViewHeaderStatusMaxWidth">150</sys:Double>
+  <CornerRadius x:Key="AgentSessionViewToolbarCornerRadius">6</CornerRadius>
+  <CornerRadius x:Key="AgentSessionViewStatusChipCornerRadius">4</CornerRadius>
+  <CornerRadius x:Key="AgentSessionViewTaskProgressCornerRadius">6</CornerRadius>
+  <Thickness x:Key="AgentSessionViewHeaderActionPadding">4,0</Thickness>
+  <sys:Double x:Key="AgentSessionViewHeaderActionMinHeight">22</sys:Double>
+  <sys:Double x:Key="AgentSessionViewSessionMenuWidth">360</sys:Double>
+  <sys:Double x:Key="AgentSessionViewSessionMenuContentWidth">340</sys:Double>
+  <Thickness x:Key="AgentSessionViewSessionMenuPadding">10</Thickness>
+  <CornerRadius x:Key="AgentSessionViewSessionMenuCornerRadius">14</CornerRadius>
+  <sys:Double x:Key="AgentSessionViewSessionMenuSectionGap">10</sys:Double>
+  <sys:Double x:Key="AgentSessionViewSessionMenuItemGap">5</sys:Double>
+  <Thickness x:Key="AgentSessionViewToolbarOptionalRowMargin">0,2,0,0</Thickness>
+  <sys:Double x:Key="AgentSessionViewToolbarInlineGap">8</sys:Double>
+  <Thickness x:Key="AgentSessionViewToolbarChipMargin">0,0,6,0</Thickness>
+  <sys:Double x:Key="AgentSessionViewChipContentGap">6</sys:Double>
+  <Thickness x:Key="AgentSessionViewChipPadding">4,1</Thickness>
+  <Thickness x:Key="AgentSessionViewTaskProgressPadding">4</Thickness>
+  <sys:Double x:Key="AgentSessionViewTaskProgressGap">6</sys:Double>
+  <sys:Double x:Key="AgentSessionViewHeaderTaskProgressGap">3</sys:Double>
+  <sys:Double x:Key="AgentSessionViewTaskProgressExpandedMaxHeight">150</sys:Double>
+  <Thickness x:Key="AgentSessionViewTranscriptGroupMargin">0,0,0,4</Thickness>
+  <Thickness x:Key="AgentSessionViewTranscriptStartPadding">0,8,0,0</Thickness>
+  <Thickness x:Key="AgentSessionViewTranscriptTightTrailingGroupMargin">0</Thickness>
+  <Thickness x:Key="AgentSessionViewTranscriptContentLaneMargin">24,0,0,0</Thickness>
+  <Thickness x:Key="AgentSessionViewTranscriptBracketMargin">0,2,0,2</Thickness>
+  <sys:Double x:Key="AgentSessionViewTranscriptBlockSpacing">5</sys:Double>
+  <sys:Double x:Key="AgentSessionViewTranscriptChildBlockSpacing">3</sys:Double>
+  <sys:Double x:Key="AgentSessionViewTranscriptDisclosureSpacing">2</sys:Double>
+  <sys:Double x:Key="AgentSessionViewTranscriptToggleContentGap">6</sys:Double>
+  <sys:Double x:Key="AgentSessionViewReasoningMarkerWidth">8</sys:Double>
+  <sys:Double x:Key="AgentSessionViewReasoningHeaderActionGap">4</sys:Double>
+  <Thickness x:Key="AgentSessionViewReasoningBodyMargin">20,0,0,0</Thickness>
+  <Thickness x:Key="AgentSessionViewTranscriptTextPadding">3,0,3,2</Thickness>
+  <Thickness x:Key="AgentSessionViewQueuedIndicatorPadding">5,1</Thickness>
+  <Thickness x:Key="AgentSessionViewTranscriptDetailBubblePadding">4,2</Thickness>
+  <CornerRadius x:Key="AgentSessionViewTranscriptBubbleCornerRadius">4</CornerRadius>
+  <CornerRadius x:Key="AgentSessionViewTranscriptDetailBubbleCornerRadius">4</CornerRadius>
+  <CornerRadius x:Key="AgentSessionViewTranscriptNestedContentCornerRadius">4</CornerRadius>
+  <sys:Double x:Key="AgentSessionViewTranscriptDetailRowGap">6</sys:Double>
+  <sys:Double x:Key="AgentSessionViewTranscriptDetailSectionGap">4</sys:Double>
+  <Thickness x:Key="AgentSessionViewTranscriptDetailItemMargin">0,0,0,2</Thickness>
+  <Thickness x:Key="AgentSessionViewCompactionRowPadding">6,2</Thickness>
+  <sys:Double x:Key="AgentSessionViewMarkdownBlockSpacing">6</sys:Double>
+  <Thickness x:Key="AgentSessionViewMarkdownQuotePadding">6,4</Thickness>
+  <Thickness x:Key="AgentSessionViewMarkdownListItemMargin">8,0,0,0</Thickness>
+  <Thickness x:Key="AgentSessionViewCodeBlockHeaderPadding">6,4</Thickness>
+  <Thickness x:Key="AgentSessionViewCodeBlockContentPadding">6</Thickness>
+  <sys:Double x:Key="AgentSessionViewCodeBlockLineMinHeight">20</sys:Double>
+  <Thickness x:Key="AgentSessionViewInlineActionMargin">0,0,8,0</Thickness>
+  <Thickness x:Key="AgentSessionViewInlineThinkingPadding">6,4</Thickness>
+  <sys:Double x:Key="AgentSessionViewInlineThinkingGap">8</sys:Double>
+  <Thickness x:Key="AgentSessionViewMessageFooterMargin">0,1,0,0</Thickness>
+  <Thickness x:Key="AgentSessionViewMessageFooterContentLaneMargin">24,1,0,0</Thickness>
+  <sys:Double x:Key="AgentSessionViewMessageFooterGap">6</sys:Double>
+  <Thickness x:Key="AgentSessionViewMessageActionIconPadding">4</Thickness>
+  <sys:Double x:Key="AgentSessionViewDiagnosticsIndicatorGap">5</sys:Double>
+  <Thickness x:Key="AgentSessionViewDiagnosticsFlyoutPadding">10</Thickness>
+  <sys:Double x:Key="AgentSessionViewDiagnosticsContentGap">6</sys:Double>
+  <sys:Double x:Key="AgentSessionViewDiagnosticsItemGap">8</sys:Double>
+  <Thickness x:Key="AgentSessionViewDiagnosticsItemMargin">0,0,0,3</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerCardColumnGap">12</sys:Double>
+  <sys:Double x:Key="AgentSessionViewFooterHelperGap">6</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerPadding">10</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerSpacing">4</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerInnerPadding">4</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerInnerRowSpacing">4</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerSurfacePadding">2</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerPromptRowSpacing">2</sys:Double>
+  <CornerRadius x:Key="AgentSessionViewComposerSurfaceCornerRadius">6</CornerRadius>
+  <CornerRadius x:Key="AgentSessionViewComposerPromptCornerRadius">4</CornerRadius>
+  <sys:Double x:Key="AgentSessionViewComposerActionGap">4</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerPrimaryRailGap">2</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerCardPadding">10</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerCardGap">6</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerCardActionGap">8</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerChipPadding">4,1</Thickness>
+  <Thickness x:Key="AgentSessionViewComposerChipMargin">0,0,4,0</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerChipGap">4</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerChipRemovePadding">3,0</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerChipRemoveMinHeight">24</sys:Double>
+  <Thickness x:Key="AgentSessionViewCommandRowPadding">8,7</Thickness>
+  <sys:Double x:Key="AgentSessionViewCommandRowColumnGap">10</sys:Double>
+  <sys:Double x:Key="AgentSessionViewCommandRowTextGap">2</sys:Double>
+  <Thickness x:Key="AgentSessionViewDecisionItemMargin">0,0,0,4</Thickness>
+  <Thickness x:Key="AgentSessionViewDecisionItemPadding">7,5</Thickness>
+  <sys:Double x:Key="AgentSessionViewDecisionItemGap">8</sys:Double>
+  <sys:Double x:Key="AgentSessionViewDecisionItemTextGap">1</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerSuggestionPadding">5</Thickness>
+  <Thickness x:Key="AgentSessionViewComposerCommandHintPadding">5,4</Thickness>
+  <Thickness x:Key="AgentSessionViewComposerCommandRowPadding">5,3</Thickness>
+  <sys:Double x:Key="AgentSessionViewComposerCommandRowColumnGap">6</sys:Double>
+  <sys:Double x:Key="AgentSessionViewComposerCommandRowTextGap">1</sys:Double>
+  <Thickness x:Key="AgentSessionViewComposerControlMargin">0,0,6,6</Thickness>
+  <Thickness x:Key="AgentSessionViewComposerTerminalControlMargin">0,0,0,6</Thickness>
+  <sys:Double x:Key="AgentSessionViewMarkdownTextLineHeight">20</sys:Double>
+  <sys:Double x:Key="AgentSessionViewMarkdownHeadingLineHeight">26</sys:Double>
+  <sys:Double x:Key="AgentSessionViewCodeBlockLabelLineHeight">18</sys:Double>
+  <sys:Double x:Key="AgentSessionViewCodeBlockTokenLineHeight">20</sys:Double>
+</ResourceDictionary>

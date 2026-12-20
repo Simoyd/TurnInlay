@@ -52,7 +52,7 @@ function Add-VSTestOptionBeforeRunSettings {
 
 $DotnetTestArgs = @($DotnetTestArgs)
 if ($DotnetTestArgs.Count -eq 0) {
-    $DotnetTestArgs = @("OpenCodeAvalonia.sln", "--filter", "Speed!=Slow", "-m:1")
+    $DotnetTestArgs = @("TurnInlay.sln", "--filter", "Speed!=Slow", "-m:1")
 }
 
 for ($index = 0; $index -lt $DotnetTestArgs.Count; $index++) {

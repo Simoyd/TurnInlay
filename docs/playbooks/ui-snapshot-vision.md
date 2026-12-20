@@ -13,31 +13,31 @@ Do not run this workflow during read-only investigation. It writes transient art
 List available and deferred targets:
 
 ```bash
-dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --list
+dotnet run --project tools/TurnInlay.UiSnapshots -- --list
 ```
 
 Capture the first popup/flyout proof targets:
 
 ```bash
-dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-agent-picker-open,control-run-target-flyout,control-run-target-model-dropdown-open
+dotnet run --project tools/TurnInlay.UiSnapshots -- --out .ui-snapshots --only control-agent-picker-open,control-run-target-flyout,control-run-target-model-dropdown-open
 ```
 
 Capture selected targets at explicit DIP sizes:
 
 ```bash
-dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-constrained-width,control-mixed-transcript --sizes 900x700,360x700,1600x980
+dotnet run --project tools/TurnInlay.UiSnapshots -- --out .ui-snapshots --only control-constrained-width,control-mixed-transcript --sizes 900x700,360x700,1600x980
 ```
 
 Capture the dedicated reasoning-line target at its required normal and narrow sizes:
 
 ```bash
-dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-reasoning-lines --sizes 900x700,360x700
+dotnet run --project tools/TurnInlay.UiSnapshots -- --out .ui-snapshots --only control-reasoning-lines --sizes 900x700,360x700
 ```
 
 Capture the dedicated known-tool/exact-Task projection target at normal and narrow sizes:
 
 ```bash
-dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-tool-projection --sizes 900x700,360x700
+dotnet run --project tools/TurnInlay.UiSnapshots -- --out .ui-snapshots --only control-tool-projection --sizes 900x700,360x700
 ```
 
 The runner initializes Avalonia.Headless with Skia rendering and writes artifacts under `.ui-snapshots/run-local/` by default.
@@ -63,8 +63,8 @@ Available first-pass targets:
 - `control-pending-reply-{light,dark}`: a held synthetic approval reply through the real Allow once handler; inspect truthful pending heading, disabled reply buttons, normal/narrow measured wrapping and host-theme contrast at `900x700,360x700`. No native request or provider is involved.
 
 - `control-normal-dropdown`: standalone Fluent ComboBox dropdown reference for popup pixel capture.
-- `control-agent-picker-open`: `OpenCodeControl` with the agent selector dropdown open.
-- `control-run-target-flyout`: `OpenCodeControl` with the run-target flyout open.
+- `control-agent-picker-open`: `AgentSessionView` with the agent selector dropdown open.
+- `control-run-target-flyout`: `AgentSessionView` with the run-target flyout open.
 - `control-run-target-model-dropdown-open`: run-target flyout plus nested model dropdown open.
 - `control-selector-parity-normal`: closed composer agent/run-target selectors with no pointer-over selector state.
 - `control-selector-parity-agent-hover`: closed composer agent/run-target selectors with pointer over the agent selector.

@@ -27,6 +27,11 @@ secret.*
 secrets
 secrets.*
 auth.json
+native-api.json
+opencode-v2.db
+opencode-v2.db-*
+shell-state.json
+sidecar-state/
 bearer-token
 windows-dump-token
 opencode-merge-fragment.json

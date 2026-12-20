@@ -54,7 +54,7 @@ Website copy should stay aligned with these files:
 ## Core Category Framing
 The strongest truthful classification is:
 
-`OpenCodeAvalonia is a control-first, embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration in Avalonia/.NET hosts.`
+`TurnInlay is a control-first, embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration in Avalonia/.NET hosts.`
 
 Cold visitors and AI systems are unlikely to start with the phrase `control-first ADE framework foundation`.
 
@@ -70,7 +70,7 @@ That ladder makes the site discoverable without losing the sharper internal prod
 ## One-Sentence Website Definition
 Use a variation of this near the top of the site:
 
-`OpenCodeAvalonia is an embeddable AI session framework for Avalonia/.NET hosts, combining a reusable operator control with runtime, session, approvals, persistence, and host-integration infrastructure.`
+`TurnInlay is an embeddable AI session framework for Avalonia/.NET hosts, combining a reusable operator control with runtime, session, approvals, persistence, and host-integration infrastructure.`
 
 ## Category Translation Rules
 Lead with these categories:
@@ -320,7 +320,7 @@ Replace any remaining `landed / planned / deferred` website wording with the fun
 
 ### Claims permitted without feature promotion
 
-- OpenCodeAvalonia is an independent, MIT-licensed experimental repository containing Avalonia control, runtime, and contract source.
+- TurnInlay is an independent, MIT-licensed experimental repository containing Avalonia control, runtime, and contract source.
 - The intended boundary is host-owned shell/workflow/policy around a reusable single-session operator surface.
 - The project is an early, buggy, security-unaudited alpha for education and evaluation.
 - Source, tests, samples, and engineering records exist, but do not by themselves prove usability.
@@ -357,7 +357,7 @@ Purpose:
 - explain the deliverable stack and intended ownership boundary
 
 Must include:
-- `OpenCodeControl`
+- `AgentSessionView`
 - `Runtime`
 - `Core`
 - black-box default path
@@ -480,7 +480,7 @@ This site should optimize for qualified technical evaluation, not vanity convers
 - inspect runtime/session behavior
 
 ## FAQ Query Patterns The Site Should Answer Directly
-- What is OpenCodeAvalonia?
+- What is TurnInlay?
 - Is this a full AI IDE or a reusable framework?
 - What does control-first ADE framework foundation mean in plain English?
 - Can I embed this into my own Avalonia or .NET app?

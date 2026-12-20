@@ -8,24 +8,24 @@ Use this playbook to inspect the live `DebugHost` debug/proof app when transcrip
 - The listener is disabled by default.
 - The listener binds only to `127.0.0.1`.
 - Endpoints are read-only and require a bearer token.
-- Task-truth diagnostics are purpose-built, no-text, no-raw-ID exports for child task/session join failures; they do not wrap the general `DebugHostDiagnosticSnapshot` or `OpenCodeControlDiagnosticSnapshot` DTOs.
+- Task-truth diagnostics are purpose-built, no-text, no-raw-ID exports for child task/session join failures; they do not wrap the general `DebugHostDiagnosticSnapshot` or `AgentSessionViewDiagnosticSnapshot` DTOs.
 - MCP is not implemented in this slice; future MCP should wrap the same diagnostic provider and DTOs.
 
 ## Enable
 
 ```bash
-dotnet run --project samples/OpenCodeAvalonia.DebugHost -- --workspace "<path-to-workspace>" --diagnostics-http true
+dotnet run --project samples/TurnInlay.DebugHost -- --workspace "<path-to-workspace>" --diagnostics-http true
 ```
 
 From Windows PowerShell against the WSL checkout, use the repo launcher so UNC mapping and diagnostics defaults are handled consistently:
 
 ```powershell
-& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\debug-windows.cmd" --workspace "<path-to-workspace>"
+& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\TurnInlay\debug-windows.cmd" --workspace "<path-to-workspace>"
 ```
 
-Launching DebugHost is side-effecting. In Debug builds it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar under ignored repo-local artifacts, copy app-local runtime assets, write .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows` when launched through `debug-windows.cmd`, and open a window on the operator's desktop. A WSL-native launch requires exact user authorization. The operator must run Windows launch commands from a separate Windows-native context; a WSL agent does not run, probe, wrap, or troubleshoot those commands by trial and reports the operator checkpoint as `not run` or `blocked`.
+Launching DebugHost is side-effecting. In Debug builds it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar under ignored repo-local artifacts, copy app-local runtime assets, write .NET artifacts under `%TEMP%\TurnInlay\dotnet-artifacts\<checkout-key>\debug-windows` when launched through `debug-windows.cmd`, and open a window on the operator's desktop. A WSL-native launch requires exact user authorization. The operator must run Windows launch commands from a separate Windows-native context; a WSL agent does not run, probe, wrap, or troubleshoot those commands by trial and reports the operator checkpoint as `not run` or `blocked`.
 
-The current DebugHost launcher resolves `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows` and verifies its `.checkout-root` identity stamp before build or launch. The checkout-scoped root is required evidence that a task-worktree UI did not load protected-root or another worktree's compiled AXAML.
+The current DebugHost launcher resolves `%TEMP%\TurnInlay\dotnet-artifacts\<checkout-key>\debug-windows` and verifies its `.checkout-root` identity stamp before build or launch. The checkout-scoped root is required evidence that a task-worktree UI did not load protected-root or another worktree's compiled AXAML.
 
 Optional flags:
 
@@ -43,7 +43,7 @@ Discovery follows the launch context; do not cross from WSL into Windows temp st
 After exact authorization for a WSL-native DebugHost launch, a WSL agent may read only the Linux locator written under `Path.GetTempPath()`, for example:
 
 ```text
-/tmp/OpenCodeAvalonia/debug-host-diagnostics.json
+/tmp/TurnInlay/debug-host-diagnostics.json
 ```
 
 The WSL-native discovery flow is:
@@ -59,7 +59,7 @@ The WSL-native discovery flow is:
 For a DebugHost launched through `debug-windows.cmd`, the Windows-native operator reads the locator at:
 
 ```text
-%TEMP%\OpenCodeAvalonia\debug-host-diagnostics.json
+%TEMP%\TurnInlay\debug-host-diagnostics.json
 ```
 
 The operator verifies the Windows process and `healthUrl`, uses the locator URLs for capture, and supplies a sanitized export or copied JSON when agent analysis is needed. A WSL agent never maps Windows temp storage, probes the Windows process, invokes a Windows HTTP client, or treats the Windows locator as WSL-readable state.
@@ -115,7 +115,7 @@ This runbook is operator-owned end to end when DebugHost was launched from Windo
 9. T6: capture final settle using `GET /debug/task-truth/export` or `Copy Task Truth JSON`.
 10. Stop after one primary prompt plus at most one explicit retry. If DebugHost cannot produce foreground `task` behavior, record that blocker and plan an attach-existing-session or host-neutral structural export; do not promote Zellij SampleHost diagnostics by default.
 
-Task-truth captures use one DebugHost process-scoped token map so repeated captures in the same operator pass can compare opaque session/message/tool/child tokens. The token map is memory-only and is not serialized. Current task-truth capture is passive/current-state only: it does not refresh `/children`, does not force runtime repair, and does not change product navigation behavior. It records current-state candidates, accepted/drop reasons, active chip origin (`transcript-tool` versus `tool-activities-fallback`), task detail action state, join rows, watermarks, explicit limitations, and a bounded redacted `transitionLog` for OCA task metadata timing. `transitionLog` rows record source (`sse.message.part.updated` or `route.session.messages`), action, status, opaque message/part/tool/child/session tokens, metadata-presence booleans, whether an authoritative child session id was present, and a terminal reason. It does not include prompts, paths, raw payloads, raw identifiers, provider/model/account values, titles, metadata values, or tool input/output text. `historyLimit` bounds the source, lifecycle, control projection, view projection, join, and transition collections while prioritizing terminal/drop and metadata-missing rows during truncation; watermarks still report full current-state counts.
+Task-truth captures use one DebugHost process-scoped token map so repeated captures in the same operator pass can compare opaque session/message/tool/child tokens. The token map is memory-only and is not serialized. Current task-truth capture is passive/current-state only: it does not refresh `/children`, does not force runtime repair, and does not change product navigation behavior. It records current-state candidates, accepted/drop reasons, active chip origin (`transcript-tool` versus `tool-activities-fallback`), task detail action state, join rows, watermarks, explicit limitations, and a bounded redacted `transitionLog` for TURNINLAY task metadata timing. `transitionLog` rows record source (`sse.message.part.updated` or `route.session.messages`), action, status, opaque message/part/tool/child/session tokens, metadata-presence booleans, whether an authoritative child session id was present, and a terminal reason. It does not include prompts, paths, raw payloads, raw identifiers, provider/model/account values, titles, metadata values, or tool input/output text. `historyLimit` bounds the source, lifecycle, control projection, view projection, join, and transition collections while prioritizing terminal/drop and metadata-missing rows during truncation; watermarks still report full current-state counts.
 
 Live diagnostic snapshots include bounded control-level `presentationEvents` and `transcriptScrollEvents` in addition to `syncEvents`. These capture metadata-only checkpoints such as `sync-applied`, `render-priority`, `layout-updated`, `follow-pass`, and `scroll-to-bottom`; `presentationEvents` also include render apply counters, row changed/no-op counts, tail row role/kind/text length, render fingerprint/cache-hit metadata, apply duration, and tail realized bounds when Avalonia has materialized the tail visual. `render-priority` proves only that Avalonia render-priority work ran, not that the operating-system compositor painted a frame.
 

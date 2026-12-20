@@ -1,5 +1,7 @@
 # Head Down Implementation Skill
 
+> Historical maintainer procedure, not instructions for this distribution. See [Contributing](../../CONTRIBUTING.md).
+
 Use this prompt style when the user wants an agent to stop orbiting the problem, coordinate parallel expert passes, and drive a large repo-local implementation through planning, code, docs, validation, and handoff.
 
 This is a prompting skill, not new product authority. Repo files remain the source of truth.

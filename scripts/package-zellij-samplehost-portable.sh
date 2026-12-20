@@ -66,7 +66,7 @@ case "$1" in
     ;;
 esac
 
-install_id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+install_id="${1,,}"
 validate_release_id "$install_id"
 shift
 
@@ -112,7 +112,7 @@ fi
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
-project="$repo_root/samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"
+project="$repo_root/samples/TurnInlay.ZellijSampleHost/TurnInlay.ZellijSampleHost.csproj"
 artifacts_root="$repo_root/artifacts/portable-zellij"
 publish_root="$artifacts_root/publish/$runtime_identifier"
 mkdir -p "$artifacts_root"
@@ -123,7 +123,7 @@ import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 value = None
 for group in root.findall('PropertyGroup'):
-    node = group.find('OpenCodeAvaloniaPackageVersion')
+    node = group.find('TurnInlayPackageVersion')
     if node is not None and node.text and node.text.strip():
         value = node.text.strip()
         break
@@ -131,7 +131,6 @@ print(value or '0.1.0-preview.1')
 PY
 )"
 commit="$(git -C "$repo_root" rev-parse HEAD)"
-short_commit="$(git -C "$repo_root" rev-parse --short=12 HEAD)"
 dirty="false"
 if [ -n "$(git -C "$repo_root" status --porcelain)" ]; then
   dirty="true"
@@ -145,10 +144,10 @@ fi
 validate_required_app_files() {
   local missing="false"
   local required=(
-    "OpenCodeAvalonia.ZellijSampleHost.exe"
-    "OpenCodeAvalonia.ZellijSampleHost.dll"
-    "OpenCodeAvalonia.ZellijSampleHost.deps.json"
-    "OpenCodeAvalonia.ZellijSampleHost.runtimeconfig.json"
+    "TurnInlay.ZellijSampleHost.exe"
+    "TurnInlay.ZellijSampleHost.dll"
+    "TurnInlay.ZellijSampleHost.deps.json"
+    "TurnInlay.ZellijSampleHost.runtimeconfig.json"
   )
   for name in "${required[@]}"; do
     if [ ! -f "$publish_root/$name" ]; then
@@ -170,7 +169,7 @@ import sys
 
 publish_root = sys.argv[1]
 app_names = [
-    'OpenCodeAvalonia.ZellijSampleHost',
+    'TurnInlay.ZellijSampleHost',
 ]
 runtimepack_pattern = re.compile(r'runtimepack\.Microsoft\.(?:NETCore|WindowsDesktop)\.App\.Runtime\.', re.IGNORECASE)
 runtime_sentinel_names = {
@@ -233,21 +232,21 @@ if [ "$skip_publish" != "true" ]; then
   mkdir -p "$publish_root"
   dotnet restore "$project" \
     -r "$runtime_identifier" \
-    -p:OpenCodeAvaloniaEnsureDevSidecar=false \
-    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false
+    -p:TurnInlayEnsureDevSidecar=false \
+    -p:TurnInlayPackageManagedWslSidecar=false
   dotnet clean "$project" \
     -c "$configuration" \
     -r "$runtime_identifier" \
-    -p:OpenCodeAvaloniaEnsureDevSidecar=false \
-    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false \
+    -p:TurnInlayEnsureDevSidecar=false \
+    -p:TurnInlayPackageManagedWslSidecar=false \
     -p:DebugType=none \
     -p:DebugSymbols=false
   dotnet publish "$project" \
     -c "$configuration" \
     -r "$runtime_identifier" \
     --self-contained false \
-    -p:OpenCodeAvaloniaEnsureDevSidecar=false \
-    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false \
+    -p:TurnInlayEnsureDevSidecar=false \
+    -p:TurnInlayPackageManagedWslSidecar=false \
     -p:DebugType=none \
     -p:DebugSymbols=false \
     -p:EmbedUntrackedSources=false \
@@ -261,22 +260,22 @@ else
   fi
 fi
 rm -f \
-  "$publish_root/opencodeavalonia-package.json" \
+  "$publish_root/turninlay-package.json" \
   "$publish_root/README-PORTABLE.md" \
   "$publish_root/SHA256SUMS.txt" \
-  "$publish_root/OpenCodeAvalonia.OpenCodeLauncher.exe" \
-  "$publish_root/OpenCodeAvalonia.OpenCodeLauncher.dll" \
-  "$publish_root/OpenCodeAvalonia.OpenCodeLauncher.deps.json" \
-  "$publish_root/OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json" \
-  "$publish_root/opencode-package-windows.cmd" \
-  "$publish_root/opencode-package-wsl.cmd" \
-  "$publish_root/open-opencode-package.ps1" \
-  "$publish_root/opencode-dev-sidecar.win-x64.authority.json" \
-  "$publish_root/opencode-dev-sidecar.linux-x64.authority.json" \
+  "$publish_root/TurnInlay.SidecarLauncher.exe" \
+  "$publish_root/TurnInlay.SidecarLauncher.dll" \
+  "$publish_root/TurnInlay.SidecarLauncher.deps.json" \
+  "$publish_root/TurnInlay.SidecarLauncher.runtimeconfig.json" \
+  "$publish_root/turninlay-package-windows.cmd" \
+  "$publish_root/turninlay-package-wsl.cmd" \
+  "$publish_root/open-turninlay-package.ps1" \
+  "$publish_root/turninlay-dev-sidecar.win-x64.authority.json" \
+  "$publish_root/turninlay-dev-sidecar.linux-x64.authority.json" \
   "$publish_root/runtimes/win-x64/native/opencode.exe" \
-  "$publish_root/runtimes/win-x64/native/opencode-dev-sidecar.stamp.json" \
+  "$publish_root/runtimes/win-x64/native/turninlay-dev-sidecar.stamp.json" \
   "$publish_root/runtimes/linux-x64/native/opencode-linux-x64-baseline.tar.gz" \
-  "$publish_root/runtimes/linux-x64/native/opencode-wsl-sidecar.manifest.json"
+  "$publish_root/runtimes/linux-x64/native/turninlay-wsl-sidecar.manifest.json"
 validate_required_app_files
 validate_framework_dependent_package
 
@@ -296,12 +295,13 @@ cp "$repo_root/LICENSE" "$publish_root/LICENSE"
 cp "$repo_root/NOTICE" "$publish_root/NOTICE"
 
 cat > "$publish_root/README-APP-ONLY.md" <<README
-# OpenCodeAvalonia Zellij SampleHost App-Only Output
+# TurnInlay Zellij SampleHost App-Only Output
 
 Local/manual framework-dependent loose output for app inspection only. This folder is intentionally not a runnable portable package because the WSL route cannot stage and verify the Windows current-RID sidecar.
 
 - App version: $app_version
 - Commit: $commit
+- Artifact kind: $artifact_kind
 - Dirty source at package time: $dirty
 - RID: $runtime_identifier
 - Release ID / install id: $install_id
@@ -319,7 +319,8 @@ import sys
 
 publish_root, repo_root = sys.argv[1:]
 forbidden_components = {'.git', 'obj', 'artifacts', 'runtime-storage', 'autosaves', 'snapshots', 'sidecar-state', '.opencode'}
-forbidden_files = {'shell-state.json', 'opencode.db', 'plugin-meta.json', 'auth.json', 'config.json', 'opencode.json'}
+forbidden_files = {'shell-state.json', 'opencode.db', 'opencode-v2.db', 'opencode-v2.db-shm', 'opencode-v2.db-wal',
+                   'plugin-meta.json', 'auth.json', 'config.json', 'opencode.json', 'opencode.jsonc', 'native-api.json'}
 content_needles = [
     repo_root.encode('utf-8'),
     repo_root.replace(os.sep, '/').encode('utf-8'),
@@ -334,15 +335,15 @@ for current, directories, files in os.walk(publish_root):
     rel_dir = os.path.relpath(current, publish_root)
     dir_parts = [] if rel_dir == '.' else rel_dir.replace(os.sep, '/').split('/')
     for part in dir_parts:
-        if part in forbidden_components:
+        if part.lower() in forbidden_components:
             violations.append(f'forbidden directory component: {rel_dir}')
     for name in files:
         full = os.path.join(current, name)
         rel = os.path.relpath(full, publish_root).replace(os.sep, '/')
         parts = rel.split('/')
-        if any(part in forbidden_components for part in parts[:-1]):
+        if any(part.lower() in forbidden_components for part in parts[:-1]):
             violations.append(f'forbidden file location: {rel}')
-        if name in forbidden_files or name.endswith('.pdb'):
+        if name.lower() in forbidden_files or name.lower().endswith('.pdb'):
             violations.append(f'forbidden file: {rel}')
         file_size = os.path.getsize(full)
         if file_size <= 100_000_000:
@@ -354,7 +355,7 @@ for current, directories, files in os.walk(publish_root):
                 continue
             if any(needle and needle in raw_content for needle in content_needles):
                 violations.append(f'source checkout path leakage in {rel}')
-            is_owned_binary = rel.startswith('OpenCodeAvalonia.') and rel.lower().endswith('.dll')
+            is_owned_binary = rel.startswith('TurnInlay.') and rel.lower().endswith('.dll')
             if is_owned_binary and (b'RSDS' in raw_content or any(needle in raw_content for needle in owned_debug_needles)):
                 violations.append(f'embedded PDB debug path in {rel}')
 

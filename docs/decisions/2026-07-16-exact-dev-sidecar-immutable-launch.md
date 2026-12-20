@@ -10,7 +10,7 @@ Accepted for the current pre-RC runtime. This decision narrows the custom-sideca
 
 Native protocol mapping follows [the clean-break decision](2026-11-01-native-v2-clean-break.md); exact artifact and immutable-launch requirements are unchanged.
 
-The built-in runtime accepts exactly one repo-selected identity for the current repository state: the local upstream source recorded in `docs/architecture/current-state.md`, with version `2.2.5-avalonia.dev`. Earlier artifacts are historical only.
+The built-in runtime accepts exactly one repo-selected identity: the source and stamped development version recorded in [current state](../architecture/current-state.md#native-251). Earlier artifacts are historical only.
 
 Every app-local, override, and managed-WSL artifact must prove the exact source commit, parent gitlink, RID, development version, executable name, executable hash, and required build provenance through a bounded strict-UTF-8 duplicate-safe stamp before process creation. Candidate `--version` execution is not verification authority.
 
@@ -30,7 +30,7 @@ Managed built-in sessions are event-driven through the manager-owned native `/ap
 ## Consequences
 
 - The old selected release identity is historical only and is not accepted by the built-in resolver.
-- `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH` is not a supported launch lane; callers may still clear it defensively when scrubbing inherited legacy environment.
+- No environment setting enables source launch.
 - First-RC/current-RID wording refers to the exact stamped development identity, not a release-or-development pair.
 - Windows immutable-launch and managed-WSL live proof remain operator-owned platform checkpoints; Linux deterministic proof does not substitute for them.
 - Arbitrary sidecar stdout/stderr is not retained in startup exceptions. Bounded omission markers and structural startup/exit facts replace raw or merely redacted child output.

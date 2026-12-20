@@ -3,7 +3,7 @@
 Date: 2026-05-03
 
 ## Status
-Accepted. Immutable shared startup requires exact stamped dev `2.2.5-avalonia.dev` at the source recorded in [current state](../architecture/current-state.md), with matching RID/name/hash identity. [Opt-in native API access](2026-11-02-opt-in-native-api-attachment.md) adds external borrowing without transferring the foreground owner's lifetime. Provider/account policy remains outside the control.
+Accepted. Immutable shared startup requires the exact development stamp and source recorded in [current state](../architecture/current-state.md#native-251), with matching RID/name/hash identity. [Opt-in native API access](2026-11-02-opt-in-native-api-attachment.md) adds external borrowing without transferring the foreground owner's lifetime. Provider/account policy remains outside the control.
 
 ## Context
 
@@ -15,15 +15,15 @@ Before the 2026-05-03 shared-topology implementation, each built-in `OpenCodeCon
 
 ## Decision
 
-OpenCodeAvalonia should target an automatic app/process-level shared custom sidecar topology for the built-in runtime path.
+TurnInlay shares a custom sidecar at the app/process level for the built-in runtime path.
 
-Multiple compatible `OpenCodeControl` instances in the same host process should acquire leases from an internal runtime-owned sidecar manager and create or attach separate upstream sessions on the same validated custom sidecar/server instance. Hosts should not have to create a singleton runtime manager, pass endpoints between controls, or understand sidecar lifecycle details for the normal black-box path.
+Multiple compatible `AgentSessionView` instances in the same host process should acquire leases from an internal runtime-owned sidecar manager and create or attach separate upstream sessions on the same validated custom sidecar/server instance. Hosts should not have to create a singleton runtime manager, pass endpoints between controls, or understand sidecar lifecycle details for the normal black-box path.
 
-Each `OpenCodeControl` remains one active session surface. This decision does not turn the control into a tab manager, session router, desktop shell, editor, browser, file viewer, or sample orchestration layer.
+Each `AgentSessionView` remains one active session surface. This decision does not turn the control into a tab manager, session router, desktop shell, editor, browser, file viewer, or sample orchestration layer.
 
 ## Required Shape
 
-- The shared manager belongs under `src/OpenCodeAvalonia.Runtime`, not under `samples/`.
+- The shared manager belongs under `src/TurnInlay.Runtime`, not under `samples/`.
 - Built-in shared startup must use the sidecar startup and connection security posture in `docs/decisions/2026-05-04-sidecar-startup-connection-security.md`: loopback-only launch, generated internal Basic auth, endpoint validation, and no unauthenticated retry.
 - Built-in startup consumes the selected identity through immutable one-shot launch authority; release-version-only artifacts, official sidecars, stale caches, ambient `PATH`, arbitrary suffixes, and arbitrary external endpoints remain unsupported fallbacks.
 - `ServerEndpoint` remains an advanced external-server escape hatch, not the normal shared-sidecar mechanism and not a bypass around custom sidecar validation.

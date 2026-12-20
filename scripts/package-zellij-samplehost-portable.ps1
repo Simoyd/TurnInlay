@@ -21,7 +21,7 @@ function Assert-ReleaseId {
         throw $message
     }
 
-    if ($Value -notmatch '^[a-z0-9][a-z0-9._-]{0,63}$' -or $Value.EndsWith('.', [System.StringComparison]::Ordinal) -or [string]::Equals($Value, 'source-dev', [System.StringComparison]::Ordinal)) {
+    if ($Value -cnotmatch '^[a-z0-9][a-z0-9._-]{0,63}\z' -or $Value.EndsWith('.', [System.StringComparison]::Ordinal) -or [string]::Equals($Value, 'source-dev', [System.StringComparison]::Ordinal)) {
         throw $message
     }
 
@@ -46,28 +46,27 @@ if ($RuntimeIdentifier -ne "win-x64") {
 if ($SkipSidecarEnsure) {
     throw "SkipSidecarEnsure cannot produce a portable package. Use the WSL/Linux app-only inspection route when Windows sidecar staging is unavailable."
 }
-$isWindows = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)
-if (-not $isWindows) {
+if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
     throw "Portable sidecar staging requires a Windows host process. Use scripts/package-zellij-samplehost-portable.sh for app-only inspection output."
 }
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-$project = Join-Path $repoRoot "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"
-$launcherHelperProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj"
+$project = Join-Path $repoRoot "samples/TurnInlay.ZellijSampleHost/TurnInlay.ZellijSampleHost.csproj"
+$launcherHelperProject = Join-Path $repoRoot "tools/TurnInlay.SidecarLauncher/TurnInlay.SidecarLauncher.csproj"
 $artifactsRoot = Join-Path $repoRoot "artifacts/portable-zellij"
 $publishRoot = Join-Path $artifactsRoot "publish/$RuntimeIdentifier"
 $packageRoot = Join-Path $artifactsRoot "package/$RuntimeIdentifier"
 New-Item -ItemType Directory -Force -Path $artifactsRoot, $packageRoot | Out-Null
 
 $versionXml = [xml](Get-Content -Raw (Join-Path $repoRoot "Directory.Build.props"))
-$appVersion = $versionXml.Project.PropertyGroup.OpenCodeAvaloniaPackageVersion | Select-Object -First 1
+$appVersion = $versionXml.Project.PropertyGroup.TurnInlayPackageVersion | Select-Object -First 1
 if ([string]::IsNullOrWhiteSpace($appVersion)) { $appVersion = "0.1.0-preview.1" }
 
 $commit = (& git -C $repoRoot rev-parse HEAD).Trim()
 $shortCommit = (& git -C $repoRoot rev-parse --short=12 HEAD).Trim()
 $dirty = -not [string]::IsNullOrWhiteSpace((& git -C $repoRoot status --porcelain))
 $artifactKind = if ($dirty -or $AllowDevOverrides) { "dev-snapshot" } else { "local-alpha" }
-$zipName = "opencodeavalonia-$InstallId.$RuntimeIdentifier.zip"
+$zipName = "turninlay-$InstallId.$RuntimeIdentifier.zip"
 $zipPath = Join-Path $artifactsRoot $zipName
 $zipChecksumPath = Join-Path $artifactsRoot "$zipName.sha256"
 
@@ -162,17 +161,17 @@ function Get-PortableRelativePath {
 
 function Assert-RequiredAppFiles {
     $required = @(
-        "OpenCodeAvalonia.ZellijSampleHost.exe",
-        "OpenCodeAvalonia.ZellijSampleHost.dll",
-        "OpenCodeAvalonia.ZellijSampleHost.deps.json",
-        "OpenCodeAvalonia.ZellijSampleHost.runtimeconfig.json",
-        "OpenCodeAvalonia.OpenCodeLauncher.exe",
-        "OpenCodeAvalonia.OpenCodeLauncher.dll",
-        "OpenCodeAvalonia.OpenCodeLauncher.deps.json",
-        "OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json",
-        "opencode-package-windows.cmd",
-        "opencode-package-wsl.cmd",
-        "open-opencode-package.ps1"
+        "TurnInlay.ZellijSampleHost.exe",
+        "TurnInlay.ZellijSampleHost.dll",
+        "TurnInlay.ZellijSampleHost.deps.json",
+        "TurnInlay.ZellijSampleHost.runtimeconfig.json",
+        "TurnInlay.SidecarLauncher.exe",
+        "TurnInlay.SidecarLauncher.dll",
+        "TurnInlay.SidecarLauncher.deps.json",
+        "TurnInlay.SidecarLauncher.runtimeconfig.json",
+        "turninlay-package-windows.cmd",
+        "turninlay-package-wsl.cmd",
+        "open-turninlay-package.ps1"
     )
     $missing = [System.Collections.Generic.List[string]]::new()
     foreach ($name in $required) {
@@ -192,7 +191,7 @@ function Assert-FrameworkDependentPackage {
     $runtimeSentinelNames = [System.Collections.Generic.HashSet[string]]::new(
         [string[]]@('coreclr.dll', 'clrjit.dll', 'hostfxr.dll', 'hostpolicy.dll', 'System.Private.CoreLib.dll', 'createdump.exe'),
         [System.StringComparer]::OrdinalIgnoreCase)
-    $apps = @('OpenCodeAvalonia.ZellijSampleHost', 'OpenCodeAvalonia.OpenCodeLauncher')
+    $apps = @('TurnInlay.ZellijSampleHost', 'TurnInlay.SidecarLauncher')
     $violations = [System.Collections.Generic.List[string]]::new()
 
     foreach ($app in $apps) {
@@ -353,8 +352,8 @@ function Assert-StagedSidecarAssets {
     if ($RuntimeIdentifier -eq "win-x64") {
         $windowsSidecarDirectory = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native"
         Add-MissingRequiredFile -Missing $missing -Path (Join-Path $windowsSidecarDirectory "opencode.exe") -Description "Windows current-RID app-local sidecar executable"
-        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $windowsSidecarDirectory "opencode-dev-sidecar.stamp.json") -Description "Windows current-RID app-local sidecar stamp"
-        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $publishRoot "opencode-dev-sidecar.$RuntimeIdentifier.authority.json") -Description "Windows current-RID detached sidecar authority"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $windowsSidecarDirectory "turninlay-dev-sidecar.stamp.json") -Description "Windows current-RID app-local sidecar stamp"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $publishRoot "turninlay-dev-sidecar.$RuntimeIdentifier.authority.json") -Description "Windows current-RID detached sidecar authority"
     } else {
         $windowsSidecarDirectory = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native"
         $windowsSidecars = @()
@@ -369,8 +368,8 @@ function Assert-StagedSidecarAssets {
     if ($RequireManagedWslPackage) {
         $managedWslPackageDirectory = Join-Path $publishRoot "runtimes/linux-x64/native"
         Add-MissingRequiredFile -Missing $missing -Path (Join-Path $managedWslPackageDirectory "opencode-linux-x64-baseline.tar.gz") -Description "Managed Ubuntu WSL linux-x64 sidecar package archive"
-        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $managedWslPackageDirectory "opencode-wsl-sidecar.manifest.json") -Description "Managed Ubuntu WSL linux-x64 sidecar package manifest"
-        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $publishRoot "opencode-dev-sidecar.linux-x64.authority.json") -Description "Managed Ubuntu WSL linux-x64 detached sidecar authority"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $managedWslPackageDirectory "turninlay-wsl-sidecar.manifest.json") -Description "Managed Ubuntu WSL linux-x64 sidecar package manifest"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $publishRoot "turninlay-dev-sidecar.linux-x64.authority.json") -Description "Managed Ubuntu WSL linux-x64 detached sidecar authority"
     }
 
     if ($missing.Count -gt 0) {
@@ -379,7 +378,7 @@ function Assert-StagedSidecarAssets {
     }
 
     $windowsExecutablePath = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native/opencode.exe"
-    $windowsStampPath = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native/opencode-dev-sidecar.stamp.json"
+    $windowsStampPath = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native/turninlay-dev-sidecar.stamp.json"
     $windowsStamp = Get-Content -Raw $windowsStampPath | ConvertFrom-Json
     $windowsIdentity = Get-RequiredJsonPropertyValue -InputObject $windowsStamp -PropertyName "identity" -SourcePath $windowsStampPath
     $windowsAppLocal = Get-RequiredJsonPropertyValue -InputObject $windowsStamp -PropertyName "appLocal" -SourcePath $windowsStampPath
@@ -388,14 +387,14 @@ function Assert-StagedSidecarAssets {
         throw "Windows app-local sidecar stamp does not match the staged executable bytes."
     }
     Assert-DetachedAuthority `
-        -AuthorityPath (Join-Path $publishRoot "opencode-dev-sidecar.$RuntimeIdentifier.authority.json") `
+        -AuthorityPath (Join-Path $publishRoot "turninlay-dev-sidecar.$RuntimeIdentifier.authority.json") `
         -RuntimeIdentifierValue $RuntimeIdentifier `
         -ExpectedVersion ([string]$windowsIdentity.devVersion) `
         -ExpectedSourceCommit ([string]$windowsIdentity.parentGitlink) `
         -ExpectedExecutableSha256 $windowsHash
 
     if ($RequireManagedWslPackage) {
-        $managedManifestPath = Join-Path $publishRoot "runtimes/linux-x64/native/opencode-wsl-sidecar.manifest.json"
+        $managedManifestPath = Join-Path $publishRoot "runtimes/linux-x64/native/turninlay-wsl-sidecar.manifest.json"
         $managedArchivePath = Join-Path $publishRoot "runtimes/linux-x64/native/opencode-linux-x64-baseline.tar.gz"
         $managedManifest = Get-Content -Raw $managedManifestPath | ConvertFrom-Json
         $managedArchiveHash = (Get-FileHash -Algorithm SHA256 -Path $managedArchivePath).Hash
@@ -403,7 +402,7 @@ function Assert-StagedSidecarAssets {
             throw "Managed WSL package manifest does not match the staged archive bytes."
         }
         Assert-DetachedAuthority `
-            -AuthorityPath (Join-Path $publishRoot "opencode-dev-sidecar.linux-x64.authority.json") `
+            -AuthorityPath (Join-Path $publishRoot "turninlay-dev-sidecar.linux-x64.authority.json") `
             -RuntimeIdentifierValue "linux-x64" `
             -ExpectedVersion ([string]$managedManifest.identity.version) `
             -ExpectedSourceCommit ([string]$managedManifest.identity.expectedForkSourceCommit) `
@@ -417,9 +416,9 @@ if (Test-Path $zipChecksumPath) { Remove-Item $zipChecksumPath -Force }
 if (-not $SkipPublish) {
     if (Test-Path $publishRoot) { Remove-Item $publishRoot -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $publishRoot | Out-Null
-    Invoke-CheckedCommand -StepName "dotnet restore Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("restore", $project, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false")
-    Invoke-CheckedCommand -StepName "dotnet clean Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("clean", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false")
-    Invoke-CheckedCommand -StepName "dotnet publish Zellij SampleHost portable app" -FilePath "dotnet" -Arguments @("publish", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:OpenCodeAvaloniaEnsureDevSidecar=false", "-p:OpenCodeAvaloniaPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
+    Invoke-CheckedCommand -StepName "dotnet restore Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("restore", $project, "-r", $RuntimeIdentifier, "-p:TurnInlayEnsureDevSidecar=false", "-p:TurnInlayPackageManagedWslSidecar=false")
+    Invoke-CheckedCommand -StepName "dotnet clean Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("clean", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:TurnInlayEnsureDevSidecar=false", "-p:TurnInlayPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false")
+    Invoke-CheckedCommand -StepName "dotnet publish Zellij SampleHost portable app" -FilePath "dotnet" -Arguments @("publish", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:TurnInlayEnsureDevSidecar=false", "-p:TurnInlayPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
     Invoke-CheckedCommand -StepName "dotnet restore OpenCode launcher helper" -FilePath "dotnet" -Arguments @("restore", $launcherHelperProject, "-r", $RuntimeIdentifier)
     Invoke-CheckedCommand -StepName "dotnet clean OpenCode launcher helper" -FilePath "dotnet" -Arguments @("clean", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:DebugType=none", "-p:DebugSymbols=false")
     try {
@@ -431,18 +430,18 @@ if (-not $SkipPublish) {
 } elseif (-not (Test-Path $publishRoot)) {
     throw "SkipPublish was requested, but publish folder does not exist: $publishRoot"
 }
-foreach ($generatedPackageFile in @("opencodeavalonia-package.json", "README-PORTABLE.md", "SHA256SUMS.txt")) {
+foreach ($generatedPackageFile in @("turninlay-package.json", "README-PORTABLE.md", "SHA256SUMS.txt")) {
     $generatedPackagePath = Join-Path $publishRoot $generatedPackageFile
     if (Test-Path $generatedPackagePath) { Remove-Item $generatedPackagePath -Force }
 }
-Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-windows.cmd") (Join-Path $publishRoot "opencode-package-windows.cmd") -Force
-Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-wsl.cmd") (Join-Path $publishRoot "opencode-package-wsl.cmd") -Force
-Copy-Item (Join-Path $repoRoot "scripts/open-opencode-package.ps1") (Join-Path $publishRoot "open-opencode-package.ps1") -Force
+Copy-Item (Join-Path $repoRoot "scripts/package-launchers/turninlay-package-windows.cmd") (Join-Path $publishRoot "turninlay-package-windows.cmd") -Force
+Copy-Item (Join-Path $repoRoot "scripts/package-launchers/turninlay-package-wsl.cmd") (Join-Path $publishRoot "turninlay-package-wsl.cmd") -Force
+Copy-Item (Join-Path $repoRoot "scripts/open-turninlay-package.ps1") (Join-Path $publishRoot "open-turninlay-package.ps1") -Force
 Assert-RequiredAppFiles
 
-$ensureProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj"
+$ensureProject = Join-Path $repoRoot "tools/TurnInlay.SidecarEnsure/TurnInlay.SidecarEnsure.csproj"
 Invoke-CheckedCommand -StepName "dotnet run SidecarEnsure for portable package" -FilePath "dotnet" -Arguments @("run", "--project", $ensureProject, "-c", $Configuration, "--", "--target-dir", $publishRoot, "--configuration", $Configuration, "--repo-root", $repoRoot, "--include-managed-wsl-package")
-Sanitize-AppLocalSidecarStamp -Path (Join-Path (Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native") "opencode-dev-sidecar.stamp.json")
+Sanitize-AppLocalSidecarStamp -Path (Join-Path (Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native") "turninlay-dev-sidecar.stamp.json")
 Assert-StagedSidecarAssets -RequireManagedWslPackage $true
 Assert-FrameworkDependentPackage
 
@@ -462,13 +461,13 @@ $marker = [ordered]@{
     allowDevOverrides = [bool]$AllowDevOverrides
     validationCaveats = "buggy security-unaudited local/manual alpha artifact for education/evaluation only; CI not run by this script; checksums are corruption evidence, not signing or attestation"
 }
-$marker | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $publishRoot "opencodeavalonia-package.json")
+$marker | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $publishRoot "turninlay-package.json")
 
 Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $publishRoot "LICENSE") -Force
 Copy-Item (Join-Path $repoRoot "NOTICE") (Join-Path $publishRoot "NOTICE") -Force
 
 $readme = @"
-# OpenCodeAvalonia Zellij SampleHost Portable Package
+# TurnInlay Zellij SampleHost Portable Package
 
 Local/manual alpha framework-dependent portable ZIP for direct extracted-folder review. It is not an installer, signed release, attested artifact, SBOM, or public release-candidate claim.
 
@@ -482,18 +481,18 @@ Source presence, checksums, and packaging success do not prove feature usability
 - RID: $RuntimeIdentifier
 - Release ID / install id: $InstallId
 - Channel: $Channel
-- Mutable state root on launch: `%LOCALAPPDATA%/OpenCodeAvalonia/$InstallId/`
-- Source/dev mutable state root: `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/`
+- Mutable state root on launch: `%LOCALAPPDATA%/TurnInlay/$InstallId/`
+- Source/dev mutable state root: `%LOCALAPPDATA%/TurnInlay/source-dev/`
 - CI: not run by this script
 
 Prerequisite: install the .NET 10 x64 Runtime or SDK on the Windows machine before launching the packaged EXEs. This ZIP is portable in the extracted-folder/installer-free sense; it does not bundle the .NET runtime.
 
-Direct EXE launch reads `opencodeavalonia-package.json` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
+Direct EXE launch reads `turninlay-package.json` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
 
 Manual provider setup launchers are included next to the executable:
 
-- `opencode-package-windows.cmd` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO and normal user/tool environment, setting only `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` to `%LOCALAPPDATA%/OpenCodeAvalonia/$InstallId/sidecar-state/` plus `OPENCODE_DISABLE_AUTOUPDATE=1` for OpenCode-owned state isolation.
-- `opencode-package-wsl.cmd` provisions/resolves the packaged `runtimes/linux-x64/native` asset through `OpenCodeAvalonia.OpenCodeLauncher.exe`, then runs the repo-selected Linux OpenCode executable directly in WSL with normal WSL user/tool environment and isolated native `$HOME/.local/state/opencodeavalonia/$InstallId/sidecar-state/` OpenCode state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
+- `turninlay-package-windows.cmd` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO and normal user/tool environment, setting only `TURNINLAY_ENVIRONMENT_ROOT` to `%LOCALAPPDATA%/TurnInlay/$InstallId/sidecar-state/` plus `OPENCODE_DISABLE_AUTOUPDATE=1` for OpenCode-owned state isolation.
+- `turninlay-package-wsl.cmd` provisions/resolves the packaged `runtimes/linux-x64/native` asset through `TurnInlay.SidecarLauncher.exe`, then runs the repo-selected Linux OpenCode executable directly in WSL with normal WSL user/tool environment and isolated native `$HOME/.local/state/turninlay/$InstallId/sidecar-state/` OpenCode state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
 
 Use these launchers manually for OpenCode's own provider setup flow and close the SampleHost before configuring the same profile. They do not launch through `serve`, do not use ambient `opencode` from `PATH`, and accept raw OpenCode CLI arguments only when invoked with the explicit `-Cli` switch; no-argument launch opens the OpenCode TUI.
 
@@ -504,7 +503,7 @@ Checksums in `SHA256SUMS.txt` help detect accidental corruption only; they are n
 $readme | Set-Content -Encoding UTF8 (Join-Path $publishRoot "README-PORTABLE.md")
 
 $forbiddenComponents = [System.Collections.Generic.HashSet[string]]::new([string[]]@(".git", "obj", "artifacts", "runtime-storage", "autosaves", "snapshots", "sidecar-state", ".opencode"), [System.StringComparer]::OrdinalIgnoreCase)
-$forbiddenFiles = [System.Collections.Generic.HashSet[string]]::new([string[]]@("shell-state.json", "opencode.db", "plugin-meta.json", "auth.json", "config.json", "opencode.json"), [System.StringComparer]::OrdinalIgnoreCase)
+$forbiddenFiles = [System.Collections.Generic.HashSet[string]]::new([string[]]@("shell-state.json", "opencode.db", "opencode-v2.db", "opencode-v2.db-shm", "opencode-v2.db-wal", "plugin-meta.json", "auth.json", "config.json", "opencode.json", "opencode.jsonc", "native-api.json"), [System.StringComparer]::OrdinalIgnoreCase)
 $repoRootText = $repoRoot.ToString()
 $repoRootSlash = $repoRootText.Replace('\', '/')
 $contentNeedles = @(
@@ -546,7 +545,7 @@ Get-ChildItem -Path $publishRoot -Recurse -File | ForEach-Object {
             if ($hasNeedle) {
                 $leakViolations.Add("source checkout path leakage in $relative")
             }
-            $isOwnedBinary = $relative.StartsWith('OpenCodeAvalonia.', [System.StringComparison]::Ordinal) -and $relative.EndsWith('.dll', [System.StringComparison]::OrdinalIgnoreCase)
+            $isOwnedBinary = $relative.StartsWith('TurnInlay.', [System.StringComparison]::Ordinal) -and $relative.EndsWith('.dll', [System.StringComparison]::OrdinalIgnoreCase)
             $hasOwnedDebugNeedle = $false
             foreach ($needle in $ownedDebugNeedles) {
                 if ($asciiContent.IndexOf($needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
@@ -581,4 +580,4 @@ $zipHash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
 
 Write-Host "Portable package: $zipPath"
 Write-Host "Publish folder: $publishRoot"
-Write-Host "Package marker: $(Join-Path $publishRoot 'opencodeavalonia-package.json')"
+Write-Host "Package marker: $(Join-Path $publishRoot 'turninlay-package.json')"

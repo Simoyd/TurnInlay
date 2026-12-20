@@ -3,7 +3,7 @@
 Date: 2026-04-28
 
 ## Status
-Accepted. `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` narrows the current identity to stamped dev `2.2.5-avalonia.dev`; current-RID-only scope is unchanged.
+Accepted. [Immutable launch](2026-07-16-exact-dev-sidecar-immutable-launch.md) narrows the current identity to the selected development stamp; current-RID-only scope is unchanged.
 
 ## Context
 The repo already contains RID-aware resolver seams, app-local `runtimes/<rid>/native` probing, override-path support, provenance stamp fields, and a documented future release need for published custom sidecar artifacts.
@@ -18,7 +18,7 @@ The first RC is single/current-RID only.
 For first RC, runtime support means:
 
 - the built-in resolver rejects official `anomalyco/opencode` sidecars, old official caches, and ambient `PATH` executables
-- the selected identity is exact stamped dev `2.2.5-avalonia.dev` at the repo-pinned source recorded in `docs/architecture/current-state.md`; that source's acceptance is separately evidenced there
+- the selected identity is the exact development stamp at the repo-pinned source recorded in [current state](../architecture/current-state.md#native-251); that source's acceptance is separately evidenced there
 - route-backed capabilities are advertised only when the selected current-RID custom sidecar proves the route or behavior
 - missing or unsupported sidecars fail closed
 
@@ -40,5 +40,5 @@ The shared app/process sidecar topology target is orthogonal to this scope. If i
 - Validation can accept a current-RID custom sidecar proof for route/runtime slices, while release-grade multi-RID proof remains post-RC work.
 - Release readiness should keep multi-RID sidecar publication and integrity policy as future work, not a first-RC blocker.
 - Compatibility docs should explain that package version, sidecar version, and route capability expectations are still pre-release and current-RID scoped.
-- Website/README copy must not imply OpenCodeAvalonia publishes, downloads, or bundles sidecars for all supported platforms in the first RC.
+- Website/README copy must not imply TurnInlay publishes, downloads, or bundles sidecars for all supported platforms in the first RC.
 - Multi-control shared-sidecar copy must distinguish current-RID process sharing from multi-RID sidecar distribution.

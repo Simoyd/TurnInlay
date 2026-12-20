@@ -15,7 +15,7 @@ Usage: bash scripts/run-slow-tests-with-sidecar.sh [options] [-- <extra dotnet t
 Builds DebugHost without launching it so the current portable artifact-RID app-local
 custom sidecar is provisioned, verifies the expected runtimes/<rid>/native/opencode
 artifact, then runs the requested slow-suite test filter with
-OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT pointing at that verified app-local native
+TURNINLAY_RUNTIME_ASSET_ROOT pointing at that verified app-local native
 directory.
 
 Options:
@@ -87,8 +87,8 @@ script_dir="$(cd -- "$script_dir" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
 # shellcheck source=scripts/test-watchdog.sh
 source "$script_dir/test-watchdog.sh"
-debughost_project="$repo_root/samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj"
-solution="$repo_root/OpenCodeAvalonia.sln"
+debughost_project="$repo_root/samples/TurnInlay.DebugHost/TurnInlay.DebugHost.csproj"
+solution="$repo_root/TurnInlay.sln"
 
 resolve_dotnet_info_rid() {
   local rid
@@ -235,8 +235,8 @@ if [ "$internal_preflight" = true ]; then
     runtime_identifier="$(normalize_artifact_rid "$runtime_identifier")"
   fi
   bun_executable="$(resolve_bun_executable || true)"
-  printf 'OCA_SLOW_PREFLIGHT_RID=%s\n' "$runtime_identifier"
-  printf 'OCA_SLOW_PREFLIGHT_BUN=%s\n' "$bun_executable"
+  printf 'TURNINLAY_SLOW_PREFLIGHT_RID=%s\n' "$runtime_identifier"
+  printf 'TURNINLAY_SLOW_PREFLIGHT_BUN=%s\n' "$bun_executable"
   exit 0
 fi
 
@@ -254,11 +254,11 @@ runtime_identifier=""
 bun_executable=""
 while IFS= read -r preflight_line; do
   case "$preflight_line" in
-    OCA_SLOW_PREFLIGHT_RID=*)
-      runtime_identifier="${preflight_line#OCA_SLOW_PREFLIGHT_RID=}"
+    TURNINLAY_SLOW_PREFLIGHT_RID=*)
+      runtime_identifier="${preflight_line#TURNINLAY_SLOW_PREFLIGHT_RID=}"
       ;;
-    OCA_SLOW_PREFLIGHT_BUN=*)
-      bun_executable="${preflight_line#OCA_SLOW_PREFLIGHT_BUN=}"
+    TURNINLAY_SLOW_PREFLIGHT_BUN=*)
+      bun_executable="${preflight_line#TURNINLAY_SLOW_PREFLIGHT_BUN=}"
       ;;
     *)
       printf '%s\n' "$preflight_line"
@@ -276,7 +276,7 @@ if [ -n "$requested_runtime_identifier" ] && [ "$runtime_identifier" != "$reques
 fi
 
 executable_name="$(executable_name_for_rid "$runtime_identifier")"
-asset_root="$repo_root/samples/OpenCodeAvalonia.DebugHost/bin/$configuration/net10.0/runtimes/$runtime_identifier/native"
+asset_root="$repo_root/samples/TurnInlay.DebugHost/bin/$configuration/net10.0/runtimes/$runtime_identifier/native"
 sidecar_executable="$asset_root/$executable_name"
 bun_path_status="not found; provisioning would fail before sidecar build"
 if [ -n "$bun_executable" ]; then
@@ -290,7 +290,7 @@ fi
 
 if [ "$dry_run" = true ]; then
   printf 'Resolved sidecar artifact RID=%s\n' "$runtime_identifier"
-  printf 'Planned OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=%s\n' "$asset_root"
+  printf 'Planned TURNINLAY_RUNTIME_ASSET_ROOT=%s\n' "$asset_root"
   printf 'Planned sidecar executable=%s\n' "$sidecar_executable"
   printf 'Resolved Bun executable=%s\n' "$bun_path_status"
   effective_bun_on_path="$(command -v bun 2>/dev/null || true)"
@@ -310,8 +310,8 @@ run_test_watchdog "slow-sidecar-provision" "300s" \
   dotnet build "$debughost_project" \
     -m:1 \
     --configuration "$configuration" \
-    -p:OpenCodeAvaloniaEnsureDevSidecar=true \
-    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false
+    -p:TurnInlayEnsureDevSidecar=true \
+    -p:TurnInlayPackageManagedWslSidecar=false
 
 if [ ! -d "$asset_root" ]; then
   printf 'DebugHost sidecar asset root was not created: %s\n' "$asset_root" >&2
@@ -328,13 +328,13 @@ if [[ "$runtime_identifier" != win-* ]] && [ ! -x "$sidecar_executable" ]; then
   exit 2
 fi
 
-printf 'Verified OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=%s\n' "$asset_root"
+printf 'Verified TURNINLAY_RUNTIME_ASSET_ROOT=%s\n' "$asset_root"
 printf 'Running slow-suite filter: %s\n' "$test_filter"
 
 run_test_watchdog "slow-test-suite" "360s" \
   env \
-    OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT="$asset_root" \
-    OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0 \
+    TURNINLAY_RUNTIME_ASSET_ROOT="$asset_root" \
+    TURNINLAY_ENABLE_DEV_SOURCE_LAUNCH=0 \
   dotnet test "$solution" \
     --configuration "$configuration" \
     --filter "$test_filter" \
@@ -342,7 +342,7 @@ run_test_watchdog "slow-test-suite" "360s" \
     --logger "console;verbosity=detailed" \
     --blame-hang-timeout 90s \
     --blame-hang-dump-type none \
-    -p:OpenCodeAvaloniaEnsureDevSidecar=false \
-    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false \
+    -p:TurnInlayEnsureDevSidecar=false \
+    -p:TurnInlayPackageManagedWslSidecar=false \
     -- \
     "${extra_dotnet_test_args[@]}"

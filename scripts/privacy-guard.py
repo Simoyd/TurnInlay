@@ -1,5 +1,6 @@
 #!/usr/bin/env -S python3 -I
 """Offline parent-repository Git guard. Never print file contents or scanner output."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -28,16 +29,16 @@ def install():
     admin = Path(os.fsdecode(git("rev-parse", "--absolute-git-dir").rstrip(b"\n")))
     if admin == common:
         condition = str(admin)
-        config = "oca-privacy/config"
+        config = "turninlay-privacy/config"
         if any(ch in condition for ch in "*?[]\\\n"):
             stop("unsupported Git directory for a literal hook scope")
     else:
-        if admin.parent != common / "worktrees" or not re.fullmatch(r"OpenCodeAvalonia-[a-z0-9-]+", admin.name):
+        if admin.parent != common / "worktrees" or not re.fullmatch(r"TurnInlay-[a-z0-9-]+", admin.name):
             stop("expected an assigned task worktree")
         condition = "./worktrees/" + admin.name
-        config = f"worktrees/{admin.name}/oca-privacy/config"
+        config = f"worktrees/{admin.name}/turninlay-privacy/config"
     key = f"includeIf.gitdir:{condition}.path"
-    dest = admin / "oca-privacy"
+    dest = admin / "turninlay-privacy"
     hooks = ("pre-commit", "pre-merge-commit", "commit-msg", "pre-push")
     source = Path(__file__).read_bytes()
     current = Path(os.fsdecode(git("rev-parse", "--path-format=absolute", "--git-path", "hooks").rstrip(b"\n")))
@@ -70,13 +71,22 @@ def privacy(data, label):
     if (re.search(rb"ses_[a-f0-9]{12}[A-Za-z0-9]{14}", data)
             or re.search(rb"(?i)(?<![a-f0-9])[a-f0-9]{12}4[a-f0-9]{3}[89ab][a-f0-9]{15}(?![a-f0-9])", data)):
         stop(f"execution identifier in {label}")
-    if re.search(
+    for match in re.finditer(
         rb"(?i)(?<![\w.])(?:/home/|/Users/|/mnt/[a-z]/Users/|[a-z]:[\\/]+Users[\\/]+)"
-        rb"(?!(?:operator|user|dev|me|alice|test|linuxbrew|opencodeavalonia|private-user|"
+        rb"(?!(?:operator|user|dev|me|alice|test|linuxbrew|private-user|"
         rb"repo|example|sample|\.\.\.|user space|name with private-spaced-path)(?:[^\w. \x80-\xff-]|$))"
         rb"[\w.\x80-\xff-]+", data,
     ):
-        stop(f"personal profile path in {label}")
+        # Two exact, reviewed synthetic WSL test lines in archived revisions.
+        # Do not exempt the username, a whole file or other matches in the blob.
+        start = data.rfind(b"\n", 0, match.start()) + 1
+        end = data.find(b"\n", match.end())
+        line = data[start:] if end < 0 else data[start:end]
+        if not label.startswith("blob ") or hashlib.sha256(line).hexdigest() not in {
+            "ca949ef5052aef61a099ca090316f93796c100d8ae7da6c71260983f32041412",
+            "fe78faea8af03a7ad4f8f2300bb47a2d1f0cfed5227afcd5c26aa3121f5d2297",
+        }:
+            stop(f"personal profile path in {label}")
     if re.search(rb"(?i)https?://(?:[^\s/@?#]+@)?(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|\[(?:f[cd]|fe[89ab]))", data):
         stop(f"private network endpoint in {label}")
 
@@ -129,7 +139,8 @@ def objects(commits, changes):
         if re.search(
             rb"(?i)(?:^|/)(?:\.env|credentials|secrets?|id_rsa|id_ecdsa|id_ed25519)(?:[./]|$)"
             rb"|(?:^|/)(?:\.netrc|\.npmrc|\.pypirc|\.git-credentials|auth\.json|\.dump-mcp-local)(?:/|$)"
-            rb"|(?:^|/)(?:bearer-token|windows-dump-token|opencode-merge-fragment\.json)$"
+            rb"|(?:^|/)(?:bearer-token|windows-dump-token|opencode-merge-fragment\.json|native-api\.json|opencode-v2\.db(?:-.*)?|shell-state\.json)$"
+            rb"|(?:^|/)sidecar-state/"
             rb"|\.(?:pem|key|p12|pfx|jks|dmp|binlog)$|^(?:opencode\.jsonc|\.opencode/opencode\.jsonc?)$",
             path,
         ):

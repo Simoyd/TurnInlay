@@ -1,0 +1,62 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using TurnInlay.Core;
+using static TurnInlay.Runtime.NativeJson;
+
+namespace TurnInlay.Runtime;
+
+public sealed partial class TurnInlayRuntimeSession
+{
+    // Called under _sync. Only currently presented canonical delivered sources are eligible.
+    private JsonObject? FindDeliveredActionSource(string id)
+    {
+        if (_native.Inbox.ContainsKey(id) || _retiredTranscriptOwners.Contains(id) || _stagedRetiredOwners.Contains(id)) return null;
+        var message = _native.Messages.GetValueOrDefault(id) ?? _selectedNative?.Messages.GetValueOrDefault(id);
+        return String(message, "type") == "user" ? message : null;
+    }
+
+    private string[] DeliveredActionSources() => _native.OrderedMessages()
+        .Concat(_selectedNative?.OrderedMessages() ?? Enumerable.Empty<JsonObject>())
+        .OrderBy(message => Number(message, "seq"))
+        .Select(message => String(message, "id")!).Distinct(StringComparer.Ordinal)
+        .Where(id => FindDeliveredActionSource(id) is not null).ToArray();
+
+    private async Task<(TurnInlayEditablePrompt Prompt, string? Warning)> RestoreNativePromptAsync(JsonObject message, bool omitUnavailableMedia, CancellationToken token)
+    {
+        var parts = new List<TurnInlayPromptPart>();
+        var missing = false;
+        foreach (var file in Objects(message["files"]))
+        {
+            var mime = String(file, "mime") ?? "application/octet-stream";
+            var source = String(file["source"], "type") == "uri" ? String(file["source"], "uri") : null;
+            var uri = source ?? (String(file, "data") is { } data ? $"data:{mime};base64,{data}" : String(file, "uri"));
+            if (uri?.StartsWith("media:", StringComparison.Ordinal) == true)
+            {
+                var hash = uri[6..];
+                if (hash.Length != 64 || hash.Any(character => !Uri.IsHexDigit(character))) throw new InvalidDataException("Invalid native media reference.");
+                byte[] bytes;
+                try
+                {
+                    bytes = await RequestAsync(HttpMethod.Get, "/api/experimental/media/" + hash, null,
+                        (response, cancellation) => response.Content.ReadAsByteArrayAsync(cancellation), token).ConfigureAwait(false);
+                }
+                catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound && omitUnavailableMedia)
+                { missing = true; continue; }
+                uri = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
+            }
+            if (uri is null) throw new InvalidDataException("Native prompt attachment contents are unavailable.");
+            parts.Add(new TurnInlayPromptFilePart(uri, mime, String(file, "name"))
+            { SourceUri = source, Description = String(file, "description"), Mention = ReadMention(file["mention"]) });
+        }
+        foreach (var agent in Objects(message["agents"]))
+        {
+            var mention = ReadMention(agent["mention"]);
+            parts.Add(new TurnInlayPromptAgentMentionPart(String(agent, "name")!, mention));
+        }
+        foreach (var skill in Objects(message["skills"])) parts.Add(new TurnInlayPromptSkillPart(String(skill, "id")!, ReadMention(skill["mention"])));
+        return (new(String(message, "text") ?? "", parts.ToArray()), missing ? "Unavailable stored media was omitted from the restored prompt." : null);
+    }
+
+    private static TurnInlayPromptMention? ReadMention(JsonNode? mention) => mention is null ? null
+        : new(String(mention, "text") ?? "", checked((int)Number(mention, "start")!.Value), checked((int)Number(mention, "end")!.Value));
+}

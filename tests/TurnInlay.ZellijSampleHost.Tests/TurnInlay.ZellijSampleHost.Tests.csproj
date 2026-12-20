@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <TurnInlayEnsureDevSidecar>false</TurnInlayEnsureDevSidecar>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.0.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.1" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />
+    <PackageReference Include="xunit" Version="2.4.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.4.5">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector" Version="6.0.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\samples\TurnInlay.SampleHostCommon\TurnInlay.SampleHostCommon.csproj" />
+    <ProjectReference Include="..\..\samples\TurnInlay.ZellijSampleHost\TurnInlay.ZellijSampleHost.csproj" AdditionalProperties="TurnInlayEnsureDevSidecar=false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\TurnInlay.Testing\GlobalTestHostLock.cs" Link="GlobalTestHostLock.cs" />
+    <Compile Include="..\TurnInlay.Testing\SharedHeadlessTestSession.cs" Link="SharedHeadlessTestSession.cs" />
+  </ItemGroup>
+
+</Project>

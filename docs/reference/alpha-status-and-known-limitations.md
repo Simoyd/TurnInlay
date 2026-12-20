@@ -1,20 +1,21 @@
 # Alpha Status And Known Limitations
 
-Public-readiness baseline review: 2026-09-07. Native source/evidence reconciliation: 2026-11-02; no broad readiness promotion. Older matrix dates retain their original scopes.
-
-Native source/evidence routing updated 2026-12-13: the selected `2.5.1-avalonia.dev` source, private V2 activation notes and exact current proof live in [current state](../architecture/current-state.md#native-251). Native V2 does not import V1 sessions. Native API attachment has bounded Linux/current-RID proof; privileged port-80 live proof remains blocked by host permissions. These results do not promote public readiness or establish Windows/UI/provider quality. Historical V1 failures remain in [validation history](../architecture/2026-11-01-sidecar-validation-history.md) and their plans; they are not automatically current native reproductions.
-
-The 2026-10-31 retry/failure local acceptance is historical V1 evidence. Current native retry proof and its limits are listed below; no public-readiness or security promotion is made.
-
 ## Read This First
 
-OpenCodeAvalonia is an **early, security-unaudited alpha intended for education and evaluation**. Main scenarios can run, but the project is buggy and incomplete. Substantial portions were AI-assisted and have not received comprehensive human review or end-to-end validation.
+TurnInlay is an **early, security-unaudited alpha intended for education and evaluation**. Main scenarios can run, but the project is buggy and incomplete. Substantial portions were AI-assisted and have not received comprehensive human review or end-to-end validation.
 
 Some major features have source implementations without meaningful live proof. Some observed features are known broken or unusable. Many medium and minor features are unavailable or have not been classified. Do not use this project with sensitive data, in production, or for critical workflows. No support or response-time commitment is provided. Use it at your own risk under the [MIT License](../../LICENSE).
 
 “Educational and evaluation use only” is safety guidance. It does not modify or narrow the permissions granted by the MIT License.
 
-This document is the public feature-readiness authority. Architecture dashboards, source files, tests, plans, and implementation ledgers are engineering evidence; they are not product-readiness guarantees.
+## What this means for you
+
+- **Exploring the UI?** [Render the control with sample data](../../README.md#preview-the-control-without-a-provider). This exercises the view, not provider access, permissions or task execution.
+- **Trying a live session?** Use a disposable environment with no sensitive files or accounts. A selected workspace is not a sandbox. Start with [DebugHost](../../samples/TurnInlay.DebugHost/README.md); the [multi-pane sample](../../samples/TurnInlay.ZellijSampleHost/README.md) can restore workspaces and start several panes automatically.
+- **Building an integration?** Expect breaking changes to [public APIs and persisted formats](compatibility-versioning.md). Pin the parent revision and its OpenCode submodule together. Don't assume a package includes a runnable sidecar.
+- **Upgrading?** Stop the application and sidecar and back up the whole private profile first. Startup can resume work and a one-time migration clears old private session permission overrides, including restrictive ones. There is no V1 session import. Read the [activation notes](../architecture/current-state.md#native-251).
+
+Use the [feature matrix](#current-feature-matrix) below to assess a specific path. Source files, tests, plans and implementation records are not product-readiness guarantees.
 
 ## How To Read Status
 
@@ -45,7 +46,7 @@ See [Release Readiness](release-readiness.md) for CI, package, platform, sidecar
 
 | Area | Functional status | Evidence | Verified path | Known limitation or failure | Last evidence date/commit |
 | --- | --- | --- | --- | --- | --- |
-| Basic single-session `OpenCodeControl` plus built-in runtime | `alpha-working-buggy` | Native `E3 exact-artifact`; prior maintainer observation is historical | Local Linux/current-RID with scripted provider | Local upgrade accepted after targeted review; defects remain possible. No production, broad desktop or security claim. | [Current selected identity and proof](../architecture/current-state.md) |
+| Basic single-session `AgentSessionView` plus built-in runtime | `alpha-working-buggy` | Native `E3 exact-artifact`; prior maintainer observation is historical | Local Linux/current-RID with scripted provider | Local upgrade accepted after targeted review; defects remain possible. No production, broad desktop or security claim. | [Current selected identity and proof](../architecture/current-state.md) |
 | Native retry/failure transcript | `implemented-unvalidated` | Representative `E3 exact-artifact`, deterministic/headless and native TestClock policy proof | Local Linux/current-RID scripted-provider path | Recovery/cancel/nonretryable persistence, reattach and recall passed; ten live backoffs/live exhaustion not run. Producer budget is ten general retries with separate three-timeout allowance. No clock repair or Windows/manual quality claim. | [Native proof and retained failures](../architecture/2026-11-01-sidecar-validation-history.md#final-integrated-native-proof-reported-by-the-primary) |
 | Reusable Core/Controls/Runtime API surface | `implemented-unvalidated` | `E0 source` / `E1 deterministic` / `E2 headless/fake` | Source and automated test graph | Public API is unstable; source-level contracts do not prove host integration reliability. | 2026-08-21 docs review; `docs/reference/control-contract.md`; `docs/reference/compatibility-versioning.md` |
 | Linux current-RID exact sidecar startup and selected runtime routes | `alpha-working-buggy` | Native `E3 exact-artifact` | Exact selected development artifact with deterministic scripted provider | Bounded artifact/transport/control proof is recorded by candidate; the risk group also includes identity/provenance cases, not only live providers. No exhaustive reliability claim. | [Current proof](../architecture/current-state.md); [release posture](release-readiness.md) |
@@ -58,7 +59,7 @@ See [Release Readiness](release-readiness.md) for CI, package, platform, sidecar
 | Native repeated compaction/history convergence | `implemented-unvalidated` | Bounded native `E3 exact-artifact`; historical V1 Live Smoke failures retained | Canonical native current/selected read model | Multiple summaries, complete large bodies and failed/interrupted compaction passed; targeted source review is complete. The historical false-active incident is not a current native reproduction or a claimed Windows symptom fix; manual quality remains unproved. | [Native history proof](../architecture/2026-11-01-sidecar-validation-history.md#native-history-and-persisted-retry--bounded-edeep-f-qa); historical `plans/2026-07-21-second-compaction-runtime-stall-investigation.md` |
 | Other maintainer-reported major and secondary paths | `tested-known-broken` or `unknown` | Maintainer observation; incomplete inventory | Not individually classified | Additional major features are known unusable, while many medium/minor features are broken, unavailable, or unknown. They must not be relied on until individually named and reclassified. | 2026-08-21 maintainer classification |
 | DebugHost | `alpha-working-buggy` | mixed `E2`–`E3` plus maintainer observation | Contributor smoke/debug paths | It is a proof host, not a supported application or release-quality starter. Some platform/operator routes remain unproved. | 2026-08-21 maintainer classification and docs review; `docs/architecture/current-state.md`; `docs/reference/release-readiness.md` |
-| Zellij SampleHost shell, persistence, tabs, panes, and lifecycle | `implemented-unvalidated` | `E2 headless/fake` | Headless parser/layout/shell tests | Automated shell tests replace pane lifecycle delegates and do not launch or provision the sidecar; many parity and recovery features are unavailable. | 2026-08-21 docs review; `samples/OpenCodeAvalonia.ZellijSampleHost/README.md` |
+| Zellij SampleHost shell, persistence, tabs, panes, and lifecycle | `implemented-unvalidated` | `E2 headless/fake` | Headless parser/layout/shell tests | Automated shell tests replace pane lifecycle delegates and do not launch or provision the sidecar; many parity and recovery features are unavailable. | 2026-08-21 docs review; `samples/TurnInlay.ZellijSampleHost/README.md` |
 | Portable Windows Zellij package | `implemented-unvalidated` | source packaging logic; local/manual evidence only | Windows operator route when explicitly run | Unsigned, unattested, no installer/updater/SBOM, framework-dependent, and not a public release artifact. | 2026-08-21 docs and package-source review; `docs/reference/release-readiness.md` |
 | Provider/account/OAuth/settings UI | `unavailable` | `E0 source boundary` | None | Intentionally host/OpenCode/provider-owned; no reusable product UI is supplied. | 2026-08-21 docs review; `docs/architecture/product-boundary.md` |
 | Multi-RID sidecar distribution and automatic downstream acquisition | `unavailable` | `E0 source seams` | None | No published, downloaded, bundled, validated multi-RID matrix or release-grade integrity policy. | 2026-08-21 docs review; `docs/reference/release-readiness.md` |
@@ -81,6 +82,7 @@ See [Release Readiness](release-readiness.md) for CI, package, platform, sidecar
 
 ## Evidence Limits
 
+- The public review baseline dates to 2026-09-07. The 2026-11-02 native review and the [2026-12-13 sidecar update](../architecture/current-state.md#native-251) cover specific paths, not a new assessment of every feature. Older rows keep their original scope. [Historical V1 results](../architecture/2026-11-01-sidecar-validation-history.md) do not establish current V2 behavior.
 - Parent and sidecar GitHub workflow YAML has been removed from the local candidate, including manual-dispatch jobs. Validation is local-only; remote GitHub job state has not been changed or verified by this file-only cleanup.
 - Many automated tests are deterministic, headless, fake-server/provider, or stub-lifecycle tests.
 - Exact-sidecar tests commonly use a deterministic or fake provider and do not prove model/provider quality.

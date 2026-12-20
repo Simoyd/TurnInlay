@@ -1,8 +1,8 @@
 # Product Boundary
 
-This document defines the stable product-vs-sample split for OpenCodeAvalonia.
+This document defines the stable product-vs-sample split for TurnInlay.
 
-> This is an architecture ownership document, not a feature-readiness or support claim. OpenCodeAvalonia is a buggy, security-unaudited alpha; consult `docs/reference/alpha-status-and-known-limitations.md` before evaluating any source-present mechanism.
+> This is an architecture ownership document, not a feature-readiness or support claim. TurnInlay is a buggy, security-unaudited alpha; consult `docs/reference/alpha-status-and-known-limitations.md` before evaluating any source-present mechanism.
 
 ## Core Rule
 The repository's intended product boundary is a control-first ADE framework foundation anchored by the reusable Avalonia control. Source inside that boundary is not automatically usable or supported.
@@ -16,7 +16,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - This repo should not try to freeze one canonical ADE architecture, window model, or workflow doctrine.
 - The intended repository boundary is a reusable operator component plus reusable runtime/contracts and a debug/proof starter path, with a primary black-box path for normal hosts and a retained advanced escape hatch for power users.
 - The framework should own common ADE fundamentals that are broadly reusable and not worth rebuilding in every host: startup/connect, streaming session state, approvals/questions, tool visibility, restore mechanics, and host-handled external-open seams.
-- Multi-control hosts should not have to build their own sidecar singleton for the normal black-box path. Shared custom sidecar lifecycle for compatible controls is a reusable runtime concern under `src/OpenCodeAvalonia.Runtime`, while tabs, panes, navigation, workspace chrome, and business workflow remain host-owned shell concerns.
+- Multi-control hosts should not have to build their own sidecar singleton for the normal black-box path. Shared custom sidecar lifecycle for compatible controls is a reusable runtime concern under `src/TurnInlay.Runtime`, while tabs, panes, navigation, workspace chrome, and business workflow remain host-owned shell concerns.
 - The framework owns reusable mechanisms and contracts; host apps own business policy, shell composition, storage policy, approval policy, auth/secrets, and surrounding tools.
 - CLI clients, individual agents, and orchestration loops should be treated as black-box backends from the control's point of view.
 - The fork strategy should preserve upstream mergeability by favoring additive seams over broad rewrites.
@@ -33,7 +33,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 
 ## Framework Foundation
 - The reusable control is the anchor artifact and main operator surface.
-- `OpenCodeAvalonia.Runtime` and `OpenCodeAvalonia.Core` are part of the intended framework foundation, not disposable demo code.
+- `TurnInlay.Runtime` and `TurnInlay.Core` are part of the intended framework foundation, not disposable demo code.
 - The framework should carry the common obvious ADE fundamentals that most hosts should not have to rebuild from scratch.
 - The host should still own shell composition, workflow doctrine, auth, secrets, approval policy, storage policy, and surrounding tools.
 - The sample/reference starter path should accelerate downstream customization, including prompt/agent-assisted customization later, without becoming the public product contract.
@@ -42,14 +42,14 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 
 | Deliverable | Path | Role |
 | --- | --- | --- |
-| `OpenCodeAvalonia.Core` | `src/OpenCodeAvalonia.Core` | Durable contracts, message models, status enums, session abstractions |
-| `OpenCodeAvalonia.Controls` | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia control and related UI-facing types |
-| `OpenCodeAvalonia.Runtime` | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed runtime layer for startup, transport, snapshot mechanics, and selected custom sidecar resolution |
-| Debug host | `samples/OpenCodeAvalonia.DebugHost` | One-control smoke/debug/dev-sidecar proof host |
-| Sample-host common UI support | `samples/OpenCodeAvalonia.SampleHostCommon` | Narrow lifecycle-neutral sample UI components and fakeable sample DTO/seam types only; not orchestration |
-| Zellij-parity sample host | `samples/OpenCodeAvalonia.ZellijSampleHost` | Early richer replaceable host-shell sample that demonstrates Zellij-style layout composition and conservative sample-owned shell recovery around the reusable control without claiming later parity/provider/live-validation work |
+| `TurnInlay.Core` | `src/TurnInlay.Core` | Durable contracts, message models, status enums, session abstractions |
+| `TurnInlay.Controls` | `src/TurnInlay.Controls` | Reusable Avalonia control and related UI-facing types |
+| `TurnInlay.Runtime` | `src/TurnInlay.Runtime` | Reusable OpenCode-backed runtime layer for startup, transport, snapshot mechanics, and selected custom sidecar resolution |
+| Debug host | `samples/TurnInlay.DebugHost` | One-control smoke/debug/dev-sidecar proof host |
+| Sample-host common UI support | `samples/TurnInlay.SampleHostCommon` | Narrow lifecycle-neutral sample UI components and fakeable sample DTO/seam types only; not orchestration |
+| Zellij-parity sample host | `samples/TurnInlay.ZellijSampleHost` | Early richer replaceable host-shell sample that demonstrates Zellij-style layout composition and conservative sample-owned shell recovery around the reusable control without claiming later parity/provider/live-validation work |
 
-`OpenCodeAvalonia.SampleOrchestration` is not a current deliverable or present project. It is permanently rejected by `docs/decisions/2026-05-02-sample-orchestration-rejected.md`.
+`TurnInlay.SampleOrchestration` is not a current deliverable or present project. It is permanently rejected by `docs/decisions/2026-05-02-sample-orchestration-rejected.md`.
 
 ## Ownership Split
 
@@ -89,7 +89,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The control should render transcript, status, progress, approvals, errors, and prompt input.
 - The control should not assume a top-level `Window`, navigation shell, or DI container.
 - The control should expose a primary black-box API so normal hosts do not need to manage a visible session adapter directly.
-- A bare `OpenCodeControl` may own a narrow default-home workspace choice and session-menu workspace switcher for one automatic control instance. Host apps still own workspace chrome, recents, persistence, tabs/panes, primary workspace policy, cross-control identity, and business workflow.
+- A bare `AgentSessionView` may own a narrow default-home workspace choice and session-menu workspace switcher for one automatic control instance. Host apps still own workspace chrome, recents, persistence, tabs/panes, primary workspace policy, cross-control identity, and business workflow.
 - The control should support two mutually exclusive integration modes: built-in black-box startup and an advanced host-provided runtime or session escape hatch, with the black-box path remaining the experimental default.
 - Lower-level runtime seams should still be preservable as internal or advanced surfaces so power users have an escape hatch later.
 - The public `Session` escape hatch should remain preview/deferred until it is separately hardened.
@@ -107,9 +107,9 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - When a host supplies `HostBridge`, that bridge is the handler for external opens. Approval and question handling remains composer-contained by default and routes to `HostBridge` only when the host explicitly enables `RoutePendingRequestsToHostBridge`; public control events remain notifications and expose whether the bridge handled the request where relevant.
 - The control should support rich secondary capabilities such as model or variant selection, markdown rendering, thinking display, compaction display, and diagnostics when the session exposes them.
 - The control should support OpenCode expert composer affordances when the session exposes them: primary agent selection for build/plan/custom agents, `@` file or subagent mention insertion, `/` command completion/execution, and `!` one-shot user shell command submission. These are part of the reusable single-session operator surface, not a new canonical ADE shell.
-- The control may also expose local power surfaces for the same one active session, including a `Ctrl+P` command palette, prompt/shell draft history, and a session approvals manager. These surfaces must remain control-scoped: runtime-action palette rows execute through normalized runtime-action contracts, prompt history is not persisted, binary attachments are not replayed from history, and approval review is not a durable compliance audit log, revocation surface, global policy store, broad wildcard/path-matching engine, or host policy editor. Built-in approval display history may persist only as sanitized per-session records under host-approved runtime storage when persistence is enabled; persisted `Always allowed` rows may act only as OCA-local exact same-session grants for the same workspace storage identity, permission, and safe pattern sequence, and the built-in runtime posts sidecar `once` rather than creating upstream sidecar `always` approved rules.
+- The control may also expose local power surfaces for the same one active session, including a `Ctrl+P` command palette, prompt/shell draft history, and a session approvals manager. These surfaces must remain control-scoped: runtime-action palette rows execute through normalized runtime-action contracts, prompt history is not persisted, binary attachments are not replayed from history, and approval review is not a durable compliance audit log, revocation surface, global policy store, broad wildcard/path-matching engine, or host policy editor. Built-in approval display history may persist only as sanitized per-session records under host-approved runtime storage when persistence is enabled; persisted `Always allowed` rows may act only as TURNINLAY-local exact same-session grants for the same workspace storage identity, permission, and safe pattern sequence, and the built-in runtime posts sidecar `once` rather than creating upstream sidecar `always` approved rules.
 - The built-in runtime/control path should match upstream interactive-client lifecycle at the runtime seam: new conversations may be runtime-ready before an upstream session exists, and the first prompt, runtime slash command, or one-shot shell command creates the upstream session through the route-backed adapter. Session-only actions stay hidden or disabled until an active session and required prior messages exist.
-- `/new` clears the current session's manager-visible approval history and built-in persisted active-session grants as part of that active-session reset. It does not add a revocation UI, global policy store, broadened approval matching, sidecar approved-rule clearing, or deletion of unrelated sessions/workspaces/global data; already-created upstream sidecar approved rules from older builds or external policies remain outside the OCA manager.
+- `/new` clears the current session's manager-visible approval history and built-in persisted active-session grants as part of that active-session reset. It does not add a revocation UI, global policy store, broadened approval matching, sidecar approved-rule clearing, or deletion of unrelated sessions/workspaces/global data; already-created upstream sidecar approved rules from older builds or external policies remain outside the TURNINLAY manager.
 - Prompt-to-output work-span projection is derived from the Runtime's coherently hydrated ordinary current seam; compacted historical bodies remain operator-demanded through one selected compact-region descriptor. The control-local `Ctrl+P` command palette, prompt/shell history, decision/approval review affordance, read-only task progress, and richer external-open context remain single-session operator surfaces behind optional capabilities and host-owned policy/navigation. Detailed projection rules live in `docs/reference/transcript-projection.md`.
 - Read-only task progress is implemented only as a compact single-session visibility surface over upstream todo content/status/priority metadata. It is not a task manager and must not add editing, reordering, assigning, completing, persistence, or assistant-prose scraping semantics.
 - Runtime-backed work-span collapse requires deterministic normalized current-seam facts. The control renders raw message groups when those facts are incomplete rather than loading unrelated history or guessing.
@@ -128,14 +128,14 @@ See `docs/reference/control-contract.md` for the contract direction.
 
 ## Sample Starter Boundary
 - The accepted sample direction is split-role: keep a separate debug host for the one-control smoke/debug/dev-sidecar proof loop, and make the richer public sample host the Zellij-parity host shell.
-- `samples/OpenCodeAvalonia.DebugHost` implements the one-control debug/proof role. It demonstrates one embedded control, host-owned configuration, visible-context append, delegated external opens, optional host approval/question dialogs, and a limited attach-style navigation proof. Its current child-session Back/navigation path resets/restarts the single control and is not product-quality live subagent navigation; durable multi-session routing/back-stack behavior remains host-owned shell work.
-- `samples/OpenCodeAvalonia.SampleHostCommon` may hold narrow shared sample UI support such as the managed WSL workspace picker, including sample DTOs/status/results and fakeable picker/validation seams. It must not own pane/session lifecycle, runtime startup policy, shell persistence/recovery, pane switching, or sample orchestration.
-- The early richer Zellij-parity sample host is at `samples/OpenCodeAvalonia.ZellijSampleHost`. It remains host-owned sample behavior, not reusable-control architecture authority; its dynamic pane add/hold-to-close removal is sample shell layout state, not a reusable control lifecycle contract.
+- `samples/TurnInlay.DebugHost` implements the one-control debug/proof role. It demonstrates one embedded control, host-owned configuration, visible-context append, delegated external opens, optional host approval/question dialogs, and a limited attach-style navigation proof. Its current child-session Back/navigation path resets/restarts the single control and is not product-quality live subagent navigation; durable multi-session routing/back-stack behavior remains host-owned shell work.
+- `samples/TurnInlay.SampleHostCommon` may hold narrow shared sample UI support such as the managed WSL workspace picker, including sample DTOs/status/results and fakeable picker/validation seams. It must not own pane/session lifecycle, runtime startup policy, shell persistence/recovery, pane switching, or sample orchestration.
+- The early richer Zellij-parity sample host is at `samples/TurnInlay.ZellijSampleHost`. It remains host-owned sample behavior, not reusable-control architecture authority; its dynamic pane add/hold-to-close removal is sample shell layout state, not a reusable control lifecycle contract.
 - The Zellij sample host may persist and recover sample shell state by default for its manual-smoke path, with explicit opt-out/reset/custom-state switches. This remains sample-owned shell behavior for exact pane/session rebinding through `ExistingSessionId`; it does not synthesize catalog/orphan panes, own runtime archive/delete/retention policy, or add reusable sample orchestration.
-- The richer sample host includes ordinary host-owned sample tabs for RC. These are not Zellij `tab` nodes and do not move tab, routing, or workspace ownership into `OpenCodeControl`.
+- The richer sample host includes ordinary host-owned sample tabs for RC. These are not Zellij `tab` nodes and do not move tab, routing, or workspace ownership into `AgentSessionView`.
 - Advanced sample/playbook material is allowed as implementer guidance for downstream ADE builders, but it must stay scenario-specific, non-packable, and non-authoritative. It should teach how to classify, fork, extend, or host-own niche OpenCode features rather than turning this repo into a permanent wrapper for every upstream route.
 - Pane archive/reopen and destructive archive-retention cleanup are future staged work: host/sample-owned archive metadata may be demonstrated later, while real runtime archive/delete/retention requires normalized runtime contracts, catalog archived-state facts, selected-sidecar proof, safety policy, and separate claim-specific validation before claims.
-- `samples/OpenCodeAvalonia.SampleOrchestration` is rejected. Do not create it, its tests, or an equivalent shared sample orchestration engine; reusable runtime/session/control integration belongs under `src/`, while sample-shell/demo convenience stays inside the relevant sample host project.
+- `samples/TurnInlay.SampleOrchestration` is rejected. Do not create it, its tests, or an equivalent shared sample orchestration engine; reusable runtime/session/control integration belongs under `src/`, while sample-shell/demo convenience stays inside the relevant sample host project.
 - Sample code must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the experimental default path.
 - The sample host should launch the system browser or default file editor for open requests instead of embedding those surfaces.
 - Sample-shell bootstrapping may be demonstrated inside the debug host or Zellij sample host, but reusable runtime startup, adapter behavior, lifecycle handling, contracts, diagnostics capture mechanics, persistence/restore behavior, and control integration APIs belong under `src/` rather than in sample-only code.
@@ -151,7 +151,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - embedding a code editor, browser, general file viewer, PTY terminal, or console pane into the reusable component
 - embedding a code editor, browser, general file viewer, PTY terminal, or console pane into bundled sample hosts as repo-owned work
 - exposing every internal OpenCode concept through the first public control surface
-- maintaining one-to-one OpenCodeAvalonia wrappers for every upstream OpenCode route or obscure feature indefinitely
+- maintaining one-to-one TurnInlay wrappers for every upstream OpenCode route or obscure feature indefinitely
 - turning OpenCode power-user composer parity into a full upstream TUI/app shell clone
 - copying upstream CLI/TUI/app feature logic into product code when a server/runtime seam or a small generic upstream seam can own the behavior instead
 - embedding an interactive terminal for `!` shell commands or upstream PTY WebSocket routes

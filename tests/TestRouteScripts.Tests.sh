@@ -5,43 +5,43 @@ script_dir="$(cd -- "${BASH_SOURCE[0]%/*}" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
 test_root="$(mktemp -d)"
 config="ScriptRouteTest-$$"
-asset_root="$repo_root/samples/OpenCodeAvalonia.DebugHost/bin/$config/net10.0/runtimes/linux-x64/native"
+asset_root="$repo_root/samples/TurnInlay.DebugHost/bin/$config/net10.0/runtimes/linux-x64/native"
 cleanup() {
-  rm -rf -- "$test_root" "$repo_root/samples/OpenCodeAvalonia.DebugHost/bin/$config"
+  rm -rf -- "$test_root" "$repo_root/samples/TurnInlay.DebugHost/bin/$config"
 }
 trap cleanup EXIT
 
 fake_bin="$test_root/bin"
 real_timeout="$(command -v timeout)"
-export OCA_REAL_TIMEOUT="$real_timeout"
-export OCA_WATCHDOG_LOG="$test_root/watchdog-args.bin"
+export TURNINLAY_REAL_TIMEOUT="$real_timeout"
+export TURNINLAY_WATCHDOG_LOG="$test_root/watchdog-args.bin"
 mkdir -p -- "$fake_bin"
 cat > "$fake_bin/timeout" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
-printf '%s\0' "$@" >> "$OCA_WATCHDOG_LOG"
-exec "$OCA_REAL_TIMEOUT" "$@"
+printf '%s\0' "$@" >> "$TURNINLAY_WATCHDOG_LOG"
+exec "$TURNINLAY_REAL_TIMEOUT" "$@"
 FAKE
 cat > "$fake_bin/dotnet" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "${1-}" = "--info" ]; then
-  if [ "${OCA_FAKE_DOTNET_INFO_HANG:-0}" = "1" ]; then
+  if [ "${TURNINLAY_FAKE_DOTNET_INFO_HANG:-0}" = "1" ]; then
     trap '' TERM
     sleep 60
   fi
   printf ' .NET SDK:\n  RID: ubuntu.24.04-x64\n'
   exit 0
 fi
-if [ -n "${OCA_FAKE_LOG:-}" ]; then
-  printf '%s\0' "$@" >> "$OCA_FAKE_LOG"
+if [ -n "${TURNINLAY_FAKE_LOG:-}" ]; then
+  printf '%s\0' "$@" >> "$TURNINLAY_FAKE_LOG"
 fi
-if [ "${1-}" = "build" ] && [ -n "${OCA_FAKE_ASSET_ROOT:-}" ]; then
-  mkdir -p -- "$OCA_FAKE_ASSET_ROOT"
-  printf 'fake sidecar\n' > "$OCA_FAKE_ASSET_ROOT/opencode"
-  chmod +x "$OCA_FAKE_ASSET_ROOT/opencode"
+if [ "${1-}" = "build" ] && [ -n "${TURNINLAY_FAKE_ASSET_ROOT:-}" ]; then
+  mkdir -p -- "$TURNINLAY_FAKE_ASSET_ROOT"
+  printf 'fake sidecar\n' > "$TURNINLAY_FAKE_ASSET_ROOT/opencode"
+  chmod +x "$TURNINLAY_FAKE_ASSET_ROOT/opencode"
 fi
-exit "${OCA_FAKE_EXIT:-0}"
+exit "${TURNINLAY_FAKE_EXIT:-0}"
 FAKE
 cat > "$fake_bin/bun" <<'FAKE'
 #!/usr/bin/env bash
@@ -50,11 +50,11 @@ FAKE
 chmod +x "$fake_bin/dotnet" "$fake_bin/bun" "$fake_bin/timeout"
 
 export PATH="$fake_bin:/usr/bin:/bin"
-export OCA_FAKE_LOG="$test_root/args.bin"
-export OCA_FAKE_ASSET_ROOT="$asset_root"
+export TURNINLAY_FAKE_LOG="$test_root/args.bin"
+export TURNINLAY_FAKE_ASSET_ROOT="$asset_root"
 
 read_args() {
-  mapfile -d '' captured_args < "$OCA_FAKE_LOG"
+  mapfile -d '' captured_args < "$TURNINLAY_FAKE_LOG"
 }
 contains_arg() {
   local expected="$1" argument
@@ -74,12 +74,12 @@ arg_index() {
   return 1
 }
 
-: > "$OCA_FAKE_LOG"
+: > "$TURNINLAY_FAKE_LOG"
 bash "$repo_root/scripts/run-fast-tests.sh" >/dev/null
 read_args
 contains_arg "Speed!=Slow"
 
-: > "$OCA_FAKE_LOG"
+: > "$TURNINLAY_FAKE_LOG"
 bash "$repo_root/scripts/run-fast-tests.sh" --filter "Risk=Focused & Name~quoted value" >/dev/null
 read_args
 contains_arg "Risk=Focused & Name~quoted value"
@@ -88,7 +88,7 @@ if contains_arg "Speed!=Slow"; then
   exit 1
 fi
 
-: > "$OCA_FAKE_LOG"
+: > "$TURNINLAY_FAKE_LOG"
 bash "$repo_root/scripts/run-fast-tests.sh" -- --filter=RunSettingsToken "quoted runsettings value" >/dev/null
 read_args
 contains_arg "Speed!=Slow"
@@ -97,15 +97,15 @@ contains_arg "quoted runsettings value"
 [ "$(arg_index 'Speed!=Slow')" -lt "$(arg_index --)" ]
 [ "$(arg_index --filter=RunSettingsToken)" -gt "$(arg_index --)" ]
 
-: > "$OCA_FAKE_LOG"
+: > "$TURNINLAY_FAKE_LOG"
 set +e
-OCA_FAKE_EXIT=23 bash "$repo_root/scripts/run-fast-tests.sh" >/dev/null 2>&1
+TURNINLAY_FAKE_EXIT=23 bash "$repo_root/scripts/run-fast-tests.sh" >/dev/null 2>&1
 status=$?
 set -e
 [ "$status" -eq 23 ]
 
-: > "$OCA_FAKE_LOG"
-: > "$OCA_WATCHDOG_LOG"
+: > "$TURNINLAY_FAKE_LOG"
+: > "$TURNINLAY_WATCHDOG_LOG"
 bash "$repo_root/scripts/run-slow-tests-with-sidecar.sh" --configuration "$config" >/dev/null
 read_args
 contains_arg "Speed=Slow"
@@ -118,7 +118,7 @@ contains_arg "console;verbosity=detailed"
 [ "${captured_args[$(($(arg_index --blame-hang-dump-type) + 1))]}" = "none" ]
 [ "$(arg_index --blame-hang-timeout)" -lt "$(arg_index --)" ]
 [ "$(arg_index --blame-hang-dump-type)" -lt "$(arg_index --)" ]
-mapfile -d '' watchdog_args < "$OCA_WATCHDOG_LOG"
+mapfile -d '' watchdog_args < "$TURNINLAY_WATCHDOG_LOG"
 deadlines=()
 for index in "${!watchdog_args[@]}"; do
   if [ "${watchdog_args[$index]}" = "--signal=TERM" ]; then
@@ -128,7 +128,7 @@ for index in "${!watchdog_args[@]}"; do
 done
 [ "${deadlines[*]}" = "30s 300s 360s" ]
 
-: > "$OCA_FAKE_LOG"
+: > "$TURNINLAY_FAKE_LOG"
 bash "$repo_root/scripts/run-slow-tests-with-sidecar.sh" --configuration "$config" --filter "Risk=RuntimeSidecar" -- --blame-hang-dump-type=full "quoted runsettings value" >/dev/null
 read_args
 contains_arg "Risk=RuntimeSidecar"
@@ -141,7 +141,7 @@ contains_arg "quoted runsettings value"
 [ "$(arg_index --logger)" -lt "$(arg_index --)" ]
 
 set +e
-preflight_output="$(OCA_FAKE_DOTNET_INFO_HANG=1 bash "$repo_root/scripts/run-slow-tests-with-sidecar.sh" --dry-run 2>&1)"
+preflight_output="$(TURNINLAY_FAKE_DOTNET_INFO_HANG=1 bash "$repo_root/scripts/run-slow-tests-with-sidecar.sh" --dry-run 2>&1)"
 status=$?
 set -e
 if [ "$status" -ne 124 ] && [ "$status" -ne 137 ]; then

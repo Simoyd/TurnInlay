@@ -5,7 +5,7 @@ This note defines the current acceptance bar for the reusable control before pub
 Current policy: accessibility remains a repo value, and obvious accessibility affordances should be included when UI is touched. Formal accessibility validation and acceptance evidence are deferred until after first RC unless a later plan explicitly opts in. See `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md`.
 
 ## Scope
-- Applies to `OpenCodeControl` and sample-host proof surfaces that embed it.
+- Applies to `AgentSessionView` and sample-host proof surfaces that embed it.
 - Focuses on the single active-session operator surface, not host-owned shell chrome.
 - Complements automated tests; it does not replace manual assistive-technology checks.
 

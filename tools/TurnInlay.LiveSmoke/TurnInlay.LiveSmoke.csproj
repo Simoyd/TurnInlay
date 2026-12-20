@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TurnInlayLiveSmokeEnsureSidecar Condition="'$(TurnInlayLiveSmokeEnsureSidecar)' == ''">false</TurnInlayLiveSmokeEnsureSidecar>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.0.1" />
+    <PackageReference Include="Avalonia.Skia" Version="12.0.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TurnInlay.Controls\TurnInlay.Controls.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(DesignTimeBuild)' != 'true' And '$(TurnInlayLiveSmokeEnsureSidecar)' == 'true' And '$(Configuration)' == 'Debug'">
+    <ProjectReference Include="..\TurnInlay.SidecarEnsure\TurnInlay.SidecarEnsure.csproj"
+                      ReferenceOutputAssembly="false"
+                      OutputItemType="TurnInlaySidecarEnsureTool"
+                      AdditionalProperties="TurnInlayEnsureDevSidecar=false" />
+  </ItemGroup>
+
+  <Target Name="EnsureTurnInlayLiveSmokeSidecar" AfterTargets="Build" Condition="'$(TurnInlayLiveSmokeEnsureSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(Configuration)' == 'Debug'">
+    <PropertyGroup>
+      <TurnInlaySidecarEnsureToolPath>@(TurnInlaySidecarEnsureTool-&gt;'%(FullPath)')</TurnInlaySidecarEnsureToolPath>
+    </PropertyGroup>
+    <Error Condition="'$(TurnInlaySidecarEnsureToolPath)' == ''" Text="Unable to resolve TurnInlay.SidecarEnsure build output for Live Smoke." />
+    <Exec Command="dotnet &quot;$(TurnInlaySidecarEnsureToolPath)&quot; --target-dir &quot;$(TargetDir).&quot; --configuration &quot;$(Configuration)&quot; --repo-root &quot;$(MSBuildProjectDirectory)/../..&quot;"
+          StandardOutputImportance="High"
+          StandardErrorImportance="High" />
+  </Target>
+
+</Project>

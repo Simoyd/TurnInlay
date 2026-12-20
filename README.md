@@ -1,296 +1,106 @@
-# OpenCodeAvalonia
+# TurnInlay
 
-> OpenCodeAvalonia is an independent fork/framework built on OpenCode. It is not built by, affiliated with, or endorsed by the OpenCode team.
+TurnInlay is an independent project built on a fork of [OpenCode](https://github.com/anomalyco/opencode). It is not built by, affiliated with or endorsed by the OpenCode team.
 
 > [!WARNING]
-> **Alpha — educational and evaluation use only.** Main scenarios can run, but the project is buggy and incomplete. Substantial portions were AI-assisted and have not received comprehensive human review or end-to-end validation. Some major features are known broken or unusable, and many secondary features are unavailable or unclassified. The project has not received a comprehensive security audit; vulnerabilities may exist. Do not use it with sensitive data, in production, or for critical workflows. No support or response-time commitment is provided. Use at your own risk. The software is provided “AS IS” under the [MIT License](LICENSE).
+> **Early alpha — use at your own risk.** This project is still in initial development. Basic scenarios can run, but some major features are broken or untested and many others are unavailable or unclassified. **Expect breaking API changes**, including changes to how you start sessions and store state.
+>
+> Substantial portions were AI-assisted and have not had comprehensive human review or end-to-end testing. There has been no comprehensive security audit. **Do not use this with sensitive data, in production or for critical work.** Tools can modify files and run commands.
+>
+> For learning and evaluation. Provided **“AS IS”** under the [MIT License](LICENSE), with no guarantee of support, fixes or response times.
 
-“Educational and evaluation use only” is safety guidance, not a restriction on the permissions granted by the MIT License.
+[Known limitations](docs/reference/alpha-status-and-known-limitations.md) · [Security](SECURITY.md) · [Support](SUPPORT.md) · [Contributing](CONTRIBUTING.md)
 
-OpenCodeAvalonia is an experimental control-first Avalonia/.NET foundation for OpenCode-backed session UI and runtime integration. The repository contains substantial source and test scaffolding, but source presence and test counts do not mean a feature is usable, reliable, secure, or release-ready. See [Alpha Status And Known Limitations](docs/reference/alpha-status-and-known-limitations.md), [Security](SECURITY.md), and [Support](SUPPORT.md) before evaluating it.
+TurnInlay lets you embed an OpenCode session in your own Avalonia/.NET application. `AgentSessionView` puts the conversation, prompt editor, tool activity and approval requests in one view. Your application supplies the workspace, layout and policies.
 
-Current product, sample, and test projects target `.NET 10` only; earlier target framework baselines are not retained.
+## Quick start
 
-The intended product boundary is the foundation itself, not a finished shell product or one required application shape.
+### Preview the control without a provider
 
-The long-term goal is to become a useful open-source foundation for teams that want OpenCode-backed workflow infrastructure in their own Avalonia/.NET toolchain instead of inside a vendor-defined shell.
+With Git and the **.NET 10 SDK**, run the following in a shell. The first build needs access to NuGet unless the dependencies are cached.
 
-## Status
+```bash
+git clone https://github.com/Simoyd/TurnInlay.git
+cd TurnInlay
+dotnet run --project tools/TurnInlay.UiSnapshots -- --only control-mixed-transcript --sizes 1000x560
+```
 
-Early alpha. Security-unaudited. Not supported for production use.
+Open `.ui-snapshots/run-local/index.html` in a browser. You'll see the actual Avalonia control rendered with a synthetic conversation, a code block, a tool result and the prompt editor. This is a **static preview**: it doesn't open a desktop window, start OpenCode or send a prompt. No API key or Bun installation is needed for this step.
 
-The selected runtime uses native OpenCode V2 (`2.5.1-avalonia.dev`). It upgrades the private V2 database in place. Schema-3 session references are not conversation backups. There is no V1 import or compatibility server. **Before first use on an existing installation, back up the stopped private profile and review the [activation notes](docs/architecture/current-state.md#native-251).** Local Linux proof does not establish release readiness.
+### Try an interactive session
 
-The authoritative functional-status and evidence matrix is in [Alpha Status And Known Limitations](docs/reference/alpha-status-and-known-limitations.md). Unlisted or unclassified behavior must be treated as `unknown`, not working.
+Start with the [single-control DebugHost](samples/TurnInlay.DebugHost/README.md) in a disposable environment. Most testing has been on Linux x64 with headless or scripted sessions. You'll need a graphical desktop, **Bun 1.4.4** and network access for uncached dependencies. A real response also requires a configured model provider and may incur charges. The samples don't provide an account setup UI.
+
+The preview above needs only the parent repository. The interactive samples and full build need the OpenCode submodule. **Before downloading it**, review the [third-party terms](#license), including the separate terms for Figma skills.
+
+> [!CAUTION]
+> **TurnInlay starts with new storage and configuration names.** There is no automatic migration. Start with a fresh profile. See [the cutover guide](docs/reference/turninlay-cutover.md) before manually transferring anything.
+>
+> **Before using an existing profile**, stop the application and sidecar and back up the entire private profile. Startup can upgrade the database in place and resume unfinished work. A one-time upgrade removes old session-level **allow, ask and deny** overrides, which can broaden permissions. Project grants remain. Session snapshots are references, not conversation backups. Read the [upgrade notes](docs/architecture/current-state.md#native-251) first.
+
+```bash
+git submodule update --init -- upstream/opencode
+dotnet run --project samples/TurnInlay.DebugHost
+```
+
+1. The Debug build prepares the pinned OpenCode executable (the **sidecar**). The window opens idle.
+2. Replace the **Workspace** value, which can default to your home directory, with an existing, disposable folder containing no secrets. Select **Start / Restart**.
+3. Check the provider and model before sending anything. Prompts and file contents may leave your machine. Review tool requests carefully. A workspace path is **not** a sandbox.
+
+For an example of tabs, split panes and multiple sessions, see the [Zellij-style sample](samples/TurnInlay.ZellijSampleHost/README.md). Unlike DebugHost, it can start multiple panes on launch and restore previous workspaces. By default it can save drafts and attachments in cleartext.
+
+## What works today?
+
+| Area | What to expect |
+| --- | --- |
+| Single-session control and runtime | Basic flows have run on Linux x64 with the pinned sidecar and a scripted provider. Bugs remain. This doesn't establish reliability with your provider. |
+| Multi-pane sample, session recovery and long conversations | Partial test coverage. Don't rely on these paths to preserve important work. |
+| Windows and managed Ubuntu WSL | Implementation exists, but desktop, packaging and lifecycle validation is incomplete. |
+| macOS | Built-in sidecar launch is unavailable. |
+| Packages | Experimental. NuGet packages do **not** include the runnable sidecar. Local Windows previews are unsigned, not release artifacts. See [release readiness](docs/reference/release-readiness.md). |
+
+See the [feature matrix](docs/reference/alpha-status-and-known-limitations.md#current-feature-matrix) for what was tested and how. Treat anything unclassified as **unknown**. A passing test, a sample or a completed plan isn't a support guarantee.
+
+## Embedding in your application
+
+TurnInlay is a control-first framework for building your own agentic development environment, not a finished IDE. For example, you could put a session beside a code review and open file references in your existing editor. Owning that integration can reduce vendor lock-in, dependence on another application's roadmap and the cost of switching later. You still own maintenance and any recurring provider costs.
+
+| Component | Responsibility |
+| --- | --- |
+| [Controls](src/TurnInlay.Controls) | `AgentSessionView` presents one active session and handles user interaction. |
+| [Runtime](src/TurnInlay.Runtime) | Starts or connects to OpenCode, streams events and manages session state. |
+| [Core](src/TurnInlay.Core) | Defines the session interfaces, messages, permissions and other data exchanged with the host. |
+| Your host | Chooses workspaces, navigation, credentials, approval policy, storage, retention and external tools. |
+
+The [DebugHost layout](samples/TurnInlay.DebugHost/MainWindow.axaml) is a small starting point. It uses `StartupMode="HostManaged"` so the host can choose a workspace before starting. A bare control defaults to `Automatic` and can start when attached to the visual tree. See the [control contract](docs/reference/control-contract.md) for startup and shutdown responsibilities.
+
+### Why Avalonia?
+
+If your team works in C# and XAML, you can compose and style the session alongside your existing Avalonia controls without embedding a browser or adopting a separate desktop shell. Avalonia can target multiple platforms, but that doesn't mean the OpenCode runtime works on all of them.
 
 ### API stability
 
-The public API is intentionally **not stable** and should not be treated as close to, or representative of, a future `1.0` API. OpenCodeAvalonia is still pre-first-RC/preview-stage: repo-owned control, runtime, and contract surfaces may be renamed, removed, narrowed, or reclassified before stable package claims. The experimental default path is the black-box `OpenCodeControl` with built-in runtime startup; retained host-provided session and direct runtime-session seams are advanced preview escape hatches, not a hardened third-party adapter framework.
+**Pin the whole checkout when experimenting.** The built-in runtime requires this revision's custom OpenCode `2.5.1-turninlay.dev` sidecar. A stock installation on `PATH` is not a substitute. There is no V1 session import. Public types, methods and persisted formats can change or disappear before 1.0; plan to revisit your integration when updating. See [compatibility and versioning](docs/reference/compatibility-versioning.md).
 
-### Preview package status
+## Build and test
 
-The current portable package path is a local/manual alpha preview for extracted-folder review of the Zellij SampleHost. It is a framework-dependent Windows `win-x64` package and requires an installed .NET 10 x64 Runtime or SDK. Direct packaged EXE launch reads `opencodeavalonia-package.json` next to the executable, uses package-owned mutable state under `%LOCALAPPDATA%/OpenCodeAvalonia/<install-id>/`, and keeps source/dev runs separate under `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/`.
+Use Git, the **.NET 10 SDK** (not just the runtime) and **Bun 1.4.4** in the environment doing the build. Allow network access for uncached NuGet and Bun dependencies. Read the [third-party terms](#license) before initializing the submodule.
 
-Preview artifacts are not signed. Package checksums are for accidental corruption detection only; they are not signing, attestation, certification, or release-grade authenticity evidence. Signing/certification is deferred to the RC/public release path.
+- **Linux x64 or Ubuntu in WSL:** use Linux tools and a Linux filesystem. The test helpers also need Bash, GNU `timeout`, GNU tar, Python 3 and `setsid` (util-linux). The preview and automated tests run headlessly. A sample window needs a graphical session.
+- **Windows x64 (experimental):** use Windows Git, the Windows SDK for .NET 10 and Windows Bun from a Windows terminal. For the [Windows launchers](docs/playbooks/agent-workflow-scripts.md#windows-app-launchers), also have PowerShell and Ubuntu on WSL 2 with a non-root default user, Git, tar, Python 3 and Bun 1.4.4 inside Ubuntu for managed Linux assets. Windows and Linux profiles are separate. The Bash test helpers below do not validate the Windows desktop.
 
-First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, later SampleHost parity reproof, and follow-up sample refinement are before-RC or stronger-release-claim work, not prerequisites for a local/manual alpha preview package.
-
-## Why This Exists
-
-AI-assisted development capability increasingly becomes part of a company's internal toolchain and workflow stack, not just another standalone app.
-
-For some teams, a finished vendor product is the right tradeoff. For others, it creates constraints:
-
-- recurring platform spend
-- roadmap dependence
-- a shell and workflow shaped around someone else's priorities
-- friction around enterprise-specific approvals, persistence, identity, and surrounding tools
-- real exit cost later when the team wants to migrate or take control back
-
-If OpenCode-backed capability needs to live inside your own engineering stack, the framework layer matters.
-
-OpenCodeAvalonia exists for teams that want to evaluate reusable infrastructure, currently unstable integration seams, and host-owned control over workflow, policy, UX, and future tooling choices.
-
-## Not claimed yet
-
-- RC readiness.
-- Stable API or `1.0` compatibility.
-- Signed or certified artifacts.
-- Installer, MSIX/MSI, updater, attestation, or SBOM.
-- CI-backed release quality unless a specific release record says otherwise.
-- Complete multi-RID sidecar distribution or validation.
-- Package-managed sidecar acquisition for downstream hosts.
-- Provider/account/OAuth/settings UX ownership.
-- Formal accessibility validation.
-- Production support posture.
-- Comprehensive security review or security assurance.
-- Reliable operation across the advertised source-present feature set.
-- Human review of all AI-assisted implementation.
-
-## Why Avalonia
-
-Avalonia is the UI layer because this project is meant to be embedded into host-owned .NET software, not shipped as one fixed ADE or IDE shell. It gives the framework a cross-platform-capable C#/XAML control surface for teams building internal tools, productivity apps, and developer workflow platforms around their own shell and policy; release support claims still follow the validation evidence in `docs/reference/release-readiness.md`.
-
-- Compared with WPF or WinUI, Avalonia keeps familiar XAML-style application patterns without being Windows-only.
-- Compared with browser-shell or non-.NET UI stacks, it keeps the operator surface, domain models, tests, and host integration in the .NET ecosystem.
-- Because Avalonia renders its own cross-platform-capable UI, `OpenCodeControl` can provide a consistent branded operator surface while the host owns composition, identity, storage, and surrounding tools.
-- Avalonia's official documentation/API tooling can support AI-assisted UI work; interactive Avalonia Developer Tools remain prohibited in this repository.
-
-The point is not that every team should choose Avalonia. The source is aimed at teams evaluating Avalonia/.NET host integration on platforms and paths they validate for themselves; this alpha does not provide a broad platform-support promise.
-
-## What This Repository Provides
-
-Think of it as a reusable AI operator surface plus runtime/session infrastructure for host software.
-
-The following list describes repository components and intended responsibilities, not verified availability. Consult the [status matrix](docs/reference/alpha-status-and-known-limitations.md) before relying on any item.
-
-- `src/OpenCodeAvalonia.Controls`
-  The embeddable `OpenCodeControl` UI component for one active OpenCode session, with default automatic bare-control startup, reusable session-menu workspace selection, transcript UI, status, cancellation, approvals, and message actions inside host software. Advanced hosts can set `StartupMode="HostManaged"` to keep explicit startup/workspace policy.
-
-- `src/OpenCodeAvalonia.Runtime`
-  Built-in OpenCode-backed runtime adapter with startup, custom app-local sidecar support, automatic same-workspace and cross-workspace shared sidecar leasing for compatible built-in sessions, manager-owned global event fanout, coherent provider/agent/command bootstrap facts, route-backed session catalog/navigation facts, HTTP plus SSE transport, snapshots, autosave, and stable-resume mechanics. Official OpenCode sidecars, old official caches, and ambient `PATH` executables are unsupported fallbacks.
-
-- `src/OpenCodeAvalonia.Core`
-  Durable host-facing contracts, normalized session models, approvals, questions, capabilities, and external-open requests.
-
-- `tests/`
-  Mixed evidence around contracts, runtime behavior, lifecycle rules, transcript performance, and control behavior. Much of it is deterministic, headless, fake-server/provider, or stub-lifecycle evidence and does not establish product fitness.
-
-- `samples/`
-  A runnable `OpenCodeAvalonia.DebugHost` for smoke testing `OpenCodeControl` in a host plus `OpenCodeAvalonia.ZellijSampleHost` as an early richer host-owned shell/layout proof with dynamic sample panes. `SampleOrchestration` is rejected; product-worthy integration belongs under `src/`, and sample-shell/demo convenience stays inside sample-host projects.
-
-## Where It Fits
-
-OpenCodeAvalonia is meant to sit inside a broader internal developer toolchain, workflow stack, or platform foundation.
-
-Use it when OpenCode-backed session UX needs to live inside your own host software rather than in a vendor-defined external app, or when you need embeddable AI UI and in-app AI integration without adopting a full shell.
-
-The framework owns the common reusable infrastructure:
-
-- embeddable operator surface
-- runtime startup and transport
-- streaming session state
-- approvals and questions
-- tool visibility
-- persistence and restore mechanics
-- host integration seams
-
-The host (you) still owns shell composition, workflow doctrine, identity, approval policy, storage policy, branding, and surrounding tools.
-
-## Who May Want To Evaluate This
-
-This alpha is for learning, source review, experimentation, and contribution—not operational deployment.
-
-- teams building custom AI-enabled developer workflows inside an existing product or internal tool
-- teams that want an embeddable AI operator surface instead of a vendor-owned workspace
-- platform teams that need host-managed policy, approvals, persistence, and surrounding UX
-- teams that want reusable transcript/session infrastructure instead of rebuilding the same runtime and UI seams from scratch
-
-## Repository Product Boundary
-
-- control-first framework foundation anchored by `OpenCodeControl`
-- reusable runtime and contract layers under `src/`
-- starter/reference paths under `samples/`
-- one-control debug/proof host under `samples/OpenCodeAvalonia.DebugHost`
-- separate early richer Zellij-style sample shell under `samples/OpenCodeAvalonia.ZellijSampleHost`
-- no `SampleOrchestration` project or future sample orchestration layer; common runtime/session/control integration should move into `src/`, while sample-shell/demo convenience stays inside sample-host projects
-- not a finished end-user shell product
-- not one canonical shell or workflow doctrine
-- not an embedded editor, browser, or general file-viewer shell
-
-## Reference Starter Path
-
-The `samples/` path is intended as a small starter path, not as the public product contract.
-
-The first starter is `samples/OpenCodeAvalonia.DebugHost`, a focused debug container that embeds one `OpenCodeControl`, starts the black-box runtime path from a host-provided workspace, logs control events, and delegates external opens through a debug-host `HostBridge`; approvals/questions remain composer-contained by default unless the host explicitly opts into bridge routing.
-
-The richer public sample-host direction is represented by `samples/OpenCodeAvalonia.ZellijSampleHost`, an early Zellij-style shell proof around host-owned tabs, panes, workspace paths, and real `OpenCodeControl` instances. `SampleOrchestration` is rejected: if duplicated DebugHost/SampleHost code is product-worthy integration, it belongs in `src/`; sample-shell/demo convenience stays in the relevant sample host project.
-
-That path is there to help teams get moving faster, but it is not meant to define the architecture for everyone.
-
-## Quick Start
-
-These are contributor/evaluation commands, not a production installation path. A successful build or test run does not promote feature status.
+From the repository root on Linux or WSL:
 
 ```bash
-dotnet build OpenCodeAvalonia.sln
+git submodule update --init -- upstream/opencode
+dotnet build TurnInlay.sln -m:1
 bash scripts/run-fast-tests.sh
 ```
 
-The following launcher is an operator-owned route for a separate Windows-native PowerShell context. A WSL agent never invokes it through interop:
-
-```powershell
-& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
-```
-
-`run-windows.cmd` opens the richer Zellij sample shell from Windows against the WSL checkout. It maps the WSL UNC path through `pushd`, uses Windows `dotnet build` with the sample build targets as the authoritative current-RID sidecar and managed WSL package staging route, verifies the built Zellij exe, and launches that exe directly. `debug-windows.cmd` opens the one-control DebugHost with the local diagnostics endpoint enabled and keeps its explicit repo-owned .NET sidecar ensure pre-run before building and launching the DebugHost exe. Both launchers route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\<route>\...`; canonical WSL UNC identity, mapped-drive rejection, and a fail-closed atomic identity stamp prevent protected-root and task-worktree builds from sharing compiled `obj`/AXAML or final `bin` output.
-
-Manual provider setup is intentionally separate from the reusable control/sample UI. Operators can run `opencode-dev-windows.cmd` or `opencode-dev-wsl.cmd` after source-dev artifacts are staged, and portable packages include `opencode-package-windows.cmd` / `opencode-package-wsl.cmd` next to the package marker. These launch OpenCode's own TUI by default with isolated profile state and repo-selected custom artifacts only; agents should not run them as automated validation.
-
-Agent note: native WSL build and test commands are side-effecting and are not allowed in read-only investigation mode. WSL-native app launches additionally require explicit authorization for that exact launch. A WSL agent never runs `run.bat`, `debug.bat`, `run-windows.cmd`, `debug-windows.cmd`, Windows `dotnet`, `opencode-dev-*.cmd`, package `opencode-package-*.cmd`, or any other Windows process through interop; those remain operator-owned in a separate Windows-native context. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
-
-Public evaluation should start at [Alpha Status And Known Limitations](docs/reference/alpha-status-and-known-limitations.md). Contributor/agent docs start at `docs/README.md`; historical gap routing starts at `plans/README.md`.
-
-## Alpha Status Summary
-
-| Area | Functional status | Strongest current evidence | Important limitation |
-| --- | --- | --- | --- |
-| Basic single-session control/runtime path | `alpha-working-buggy` | Native `E3 exact-artifact`; maintainer observations are historical | Local upgrade accepted after targeted review; defects remain possible. No production, security or broad platform claim. |
-| Windows built-in startup | `implemented-unvalidated` | `E1 deterministic` | Corrected normal operator-route startup remains unproved. |
-| Managed Ubuntu WSL | `implemented-unvalidated` | `E1 deterministic` / `E2 headless/fake` | Live Windows+WSL package, lifecycle, networking, and cleanup proof is incomplete. |
-| Zellij SampleHost | `implemented-unvalidated` | `E2 headless/fake` | Automated shell tests replace lifecycle delegates and do not launch the sidecar. |
-| Native repeated compaction/history | `implemented-unvalidated` | Bounded native `E3 exact-artifact`; historical V1 incident retained | Native multiple-region/failed/interrupted recall and targeted review passed; old live incidents are not current native reproduction or broad reliability proof. Manual quality remains unproved. |
-| Other maintainer-reported major and secondary paths | `tested-known-broken` or `unknown` | Maintainer observation; incomplete inventory | Do not rely on unlisted behavior; known failures and unavailable features have not all been individually catalogued. |
-| macOS built-in sidecar launch | `unavailable` | `E0 source` | No supported immutable launch primitive is implemented. |
-| Unlisted features | `unknown` | varies | Do not infer availability from source, plans, or test names. |
-
-Every row is also **security-unaudited**. Full definitions, evidence references, and additional unavailable areas are in the [authoritative matrix](docs/reference/alpha-status-and-known-limitations.md).
-
-## Why Not Build This From Scratch
-
-Teams evaluating this category usually do not just need a chat box.
-
-They need a reusable foundation for:
-
-- embeddable AI transcript and operator UI
-- streaming session state and cancellation
-- human-in-the-loop approvals and questions
-- stable runtime startup, transport, and resume behavior
-- host-facing events and policy seams
-- bounded long-session rendering and transcript performance
-
-OpenCodeAvalonia is aimed at that reusable layer.
-
-## Customization And Toolchain Strategy
-
-For many teams, the question is not whether to use AI in development, but where that capability should live in the stack.
-
-A host-owned framework layer gives teams control over workflow, policy, and surrounding tool integration while keeping future runtime and product choices open.
-
-That matters because teams evaluating this space usually want more than a demo. They want embeddability, resumable sessions, human-in-the-loop control, stable contracts, and a path to bring AI into existing software on their own terms.
-
-Illustrative downstream work can include:
-
-- integrating company SSO and role-aware approvals
-- routing file and URL opens into approved enterprise tools
-- moving model selection and diagnostics into host-owned surfaces
-- adding workspace policies, audit logging, and persistence rules
-- adapting the host shell to your review, release, or incident workflow
-
-Illustrative prompts a team could hand to an agent starting from the sample host:
-
-```text
-Starting from the sample host, add Entra or Okta sign-in, role-based approvals, and audit logging. Keep enterprise behavior in host code and preserve the product boundary.
-
-Route external file opens into our editor integration and URLs into our approved browser policy without embedding those surfaces in the control.
-
-Move model selection out of the control and into a host-owned policy panel while keeping OpenCodeControl as the active session surface.
-
-Add workspace-scoped persistence settings, retention rules, and restore notices to the host app.
-```
-
-## Build And Test
-
-Use a `.NET 10` SDK.
-
-```bash
-dotnet build OpenCodeAvalonia.sln
-bash scripts/run-fast-tests.sh
-bash scripts/run-slow-tests-with-sidecar.sh
-```
-
-The fast helper preserves the exact `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` selection while supervising the whole route and each xUnit test. Running both helpers is the canonical full local contributor-validation route; the slow helper first bounds RID/Bun discovery, then provisions and verifies the repo-selected current-RID sidecar without launching a GUI. These checks do not establish release readiness, UI usability, provider quality, or security. Arguments after `--` remain RunSettings/application arguments and cannot override helper-owned filters or no-dump policy.
-
-## Run The Sample Host
-
-Pass `--workspace` to choose the target workspace. A no-argument DebugHost launch opens idle with no workspace selected; choose an existing workspace in the UI or pass one on the command line to start the built-in path. A no-argument Zellij sample launch opens the host-owned shell and automatically starts its constructor-seeded panes against the selected/default workspace; panes added later with `+ Pane` auto-start after being added.
-
-The DebugHost and Zellij SampleHost `dotnet run` paths ensure the selected fork sidecar before Debug launch through `tools/OpenCodeAvalonia.SidecarEnsure`. [Current state](docs/architecture/current-state.md#native-251) identifies the pinned source and local proof for native `/api/session` and `/api/event`. Source construction requires Bun `^1.4.4`, builds `packages/cli` with `--skip-web-ui`, and consumes `cli-*` output while preserving `opencode-*` executable/archive names. Native Share/Unshare is unavailable. Parent/sidecar GitHub workflow YAML remains absent. Exact stamp/authority/source/RID/hash agreement and immutable launch remain required; official binaries, stale caches, ambient `PATH`, arbitrary suffixes and multi-RID first-RC claims remain unsupported.
-
-Agent note: these launch paths are implementation/write-mode smoke commands, not read-only checks. A WSL-native app launch requires explicit authorization for that exact launch and must run only from the assigned task worktree. Windows launchers are operator-owned and are never WSL-agent commands.
-
-```powershell
-.\debug-windows.cmd --workspace "<path-to-workspace>"
-```
-
-Early Zellij-style sample shell:
-
-```powershell
-.\run-windows.cmd --workspace "<path-to-workspace>"
-```
-
-Windows-native operators can use the `*-windows.cmd` launchers from Windows PowerShell when running this repo from the WSL UNC path. From the repo root, invoke them as `./run-windows.cmd` or `./debug-windows.cmd` in PowerShell form (`.\...`); from elsewhere, use the full UNC path with `& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd"`. `run-windows.cmd` builds Zellij with sidecar/package targets enabled before launching the built exe; `debug-windows.cmd` keeps the explicit sidecar ensure pre-run before its build. Both preserve app arguments and return the launched process exit code. The older `run.bat` and `debug.bat` remain simple local pass-through launchers for environments where direct `.bat` execution is already known to work. WSL agents do not execute, probe, or wrap any of these Windows routes.
-
-The Zellij sample host auto-starts constructor-seeded panes on window open, auto-starts later `+ Pane` additions through the same sample pane startup path, disables re-rendered pane chrome while an operation is pending, and shuts down started or pending panes on window close, including panes not currently visible in the active shell view. Its automated tests replace pane lifecycle delegates when proving startup behavior, and the test project opts out of the Debug build sidecar ensure target, so parser/layout/shell/lifecycle tests do not launch the sidecar.
-
-Optional autosave smoke path:
-
-```bash
-dotnet run --project samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -- --workspace "<path-to-workspace>" --storage-root "<debug-storage-path>" --autosave true
-```
-
-The debug host owns workspace and storage choices for this smoke loop. Explicit `--workspace` or positional workspace launches still auto-start the embedded control on window open; no-argument launches stay idle until `Start / Restart` resets and starts the control with the current settings. External opens delegate to the OS/default handler through `HostBridge`; approvals/questions stay composer-contained by default and use host dialogs only when the debug-host opt-in is enabled. Host tool override/control remains outside the current contract.
-
-## Documentation
-
-- `docs/reference/alpha-status-and-known-limitations.md`
-- `SECURITY.md`
-- `SUPPORT.md`
-- `docs/README.md`
-- `docs/architecture/current-state.md`
-- `docs/architecture/product-boundary.md`
-- `docs/reference/control-contract.md`
-- `docs/architecture/repo-map.md`
-- `docs/playbooks/test-selection.md`
-- `docs/playbooks/code-style.md`
-- `docs/reference/release-readiness.md`
-- `docs/reference/compatibility-versioning.md`
-- `docs/reference/accessibility-acceptance.md`
-- `docs/architecture/upstream-opencode-investigation.md` (historical V1 research, not current native protocol authority)
-- `plans/README.md`
+The solution build includes the samples and can build the sidecar. See [Contributing](CONTRIBUTING.md) for the slower sidecar tests, troubleshooting and what to include with a change. The [documentation index](docs/README.md) separates public references from maintainer notes and historical plans.
 
 ## License
 
-MIT
+TurnInlay is [MIT licensed](LICENSE), provided **“AS IS”** without warranty. The evaluation guidance does not restrict the permissions granted by that license. See [NOTICE](NOTICE) for OpenCode, Feather, Bootstrap Icons and Markdig attribution.
 
-This repository includes work derived from OpenCode. See `NOTICE` for upstream attribution.
+Third-party components retain their own licenses and terms. The pinned OpenCode submodule includes [Figma skill materials](https://github.com/Simoyd/opencode/blob/c4cb8d880e8496db1538621e4a5f2d30f73cfdd3/packages/plugins/figma/skills/NOTICE.md) that are **not** covered by the MIT grant. Their notice says access, download or use is subject to the [Figma Developer Terms](https://www.figma.com/legal/developer-terms/).

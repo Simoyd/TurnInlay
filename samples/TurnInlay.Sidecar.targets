@@ -1,0 +1,70 @@
+<Project>
+
+  <PropertyGroup>
+    <TurnInlayEnsureDevSidecar Condition="'$(TurnInlayEnsureDevSidecar)' == ''">true</TurnInlayEnsureDevSidecar>
+    <TurnInlayPackageManagedWslSidecar Condition="'$(TurnInlayPackageManagedWslSidecar)' == '' And '$(RuntimeIdentifier)' == 'win-x64'">true</TurnInlayPackageManagedWslSidecar>
+    <TurnInlayPackageManagedWslSidecar Condition="'$(TurnInlayPackageManagedWslSidecar)' == ''">false</TurnInlayPackageManagedWslSidecar>
+    <TurnInlayManagedWslBuildDistro Condition="'$(TurnInlayManagedWslBuildDistro)' == ''">$([System.Environment]::GetEnvironmentVariable('TURNINLAY_MANAGED_WSL_BUILD_DISTRO'))</TurnInlayManagedWslBuildDistro>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(DesignTimeBuild)' != 'true' And (('$(TurnInlayEnsureDevSidecar)' == 'true' And '$(Configuration)' == 'Debug') Or '$(TurnInlayPackageManagedWslSidecar)' == 'true')">
+    <ProjectReference Include="..\..\tools\TurnInlay.SidecarEnsure\TurnInlay.SidecarEnsure.csproj"
+                       ReferenceOutputAssembly="false"
+                      OutputItemType="TurnInlaySidecarEnsureTool"
+                      AdditionalProperties="TurnInlayEnsureDevSidecar=false" />
+  </ItemGroup>
+
+  <Target Name="EnsureTurnInlayDevSidecar" AfterTargets="Build" Condition="'$(TurnInlayEnsureDevSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(Configuration)' == 'Debug'">
+    <PropertyGroup>
+      <TurnInlaySidecarEnsureToolPath>@(TurnInlaySidecarEnsureTool-&gt;'%(FullPath)')</TurnInlaySidecarEnsureToolPath>
+    </PropertyGroup>
+    <Error Condition="'$(TurnInlaySidecarEnsureToolPath)' == ''" Text="Unable to resolve TurnInlay.SidecarEnsure build output." />
+    <Exec Command="dotnet &quot;$(TurnInlaySidecarEnsureToolPath)&quot; --target-dir &quot;$(TargetDir).&quot; --configuration &quot;$(Configuration)&quot; --repo-root &quot;$(MSBuildProjectDirectory)/../..&quot;"
+          StandardOutputImportance="High"
+          StandardErrorImportance="High" />
+  </Target>
+
+  <Target Name="ValidateTurnInlayManagedWslBuildDistro">
+    <PropertyGroup>
+      <TurnInlayManagedWslBuildDistroIsSupported>$([System.Text.RegularExpressions.Regex]::IsMatch('$(TurnInlayManagedWslBuildDistro)', '\AUbuntu(?:-[A-Za-z0-9._-]+)?\z'))</TurnInlayManagedWslBuildDistroIsSupported>
+    </PropertyGroup>
+    <Error Condition="'$(TurnInlayManagedWslBuildDistro)' != '' And '$(TurnInlayManagedWslBuildDistroIsSupported)' != 'true'" Text="TurnInlayManagedWslBuildDistro must be Ubuntu or Ubuntu-* with only ASCII letters, digits, dot, underscore, or hyphen." />
+  </Target>
+
+  <Target Name="ValidateTurnInlayManagedWslBuildDistroForBuild"
+          BeforeTargets="PackageTurnInlayManagedWslSidecar"
+          DependsOnTargets="ValidateTurnInlayManagedWslBuildDistro"
+          Condition="'$(TurnInlayPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true'" />
+
+  <Target Name="ValidateTurnInlayManagedWslBuildDistroForPublish"
+          BeforeTargets="PackagePublishedTurnInlayManagedWslSidecar"
+          DependsOnTargets="ValidateTurnInlayManagedWslBuildDistro"
+          Condition="'$(TurnInlayPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(PublishDir)' != ''" />
+
+  <Target Name="PackageTurnInlayManagedWslSidecar" AfterTargets="Build" Condition="'$(TurnInlayPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <TurnInlaySidecarEnsureToolPath>@(TurnInlaySidecarEnsureTool-&gt;'%(FullPath)')</TurnInlaySidecarEnsureToolPath>
+      <TurnInlayManagedWslPackageSourceArg Condition="'$(TurnInlayManagedWslPackageSource)' != ''"> --managed-wsl-package-source &quot;$(TurnInlayManagedWslPackageSource)&quot;</TurnInlayManagedWslPackageSourceArg>
+      <TurnInlayManagedWslBuildDistroEnvironment Condition="'$(TurnInlayManagedWslBuildDistro)' != ''">TURNINLAY_MANAGED_WSL_BUILD_DISTRO=$(TurnInlayManagedWslBuildDistro)</TurnInlayManagedWslBuildDistroEnvironment>
+    </PropertyGroup>
+    <Error Condition="'$(TurnInlaySidecarEnsureToolPath)' == ''" Text="Unable to resolve TurnInlay.SidecarEnsure build output for managed WSL sidecar packaging." />
+    <Exec Command="dotnet &quot;$(TurnInlaySidecarEnsureToolPath)&quot; --target-dir &quot;$(TargetDir).&quot; --configuration &quot;$(Configuration)&quot; --repo-root &quot;$(MSBuildProjectDirectory)/../..&quot; --managed-wsl-package-only$(TurnInlayManagedWslPackageSourceArg)"
+          EnvironmentVariables="$(TurnInlayManagedWslBuildDistroEnvironment)"
+          StandardOutputImportance="High"
+          StandardErrorImportance="High" />
+  </Target>
+
+  <Target Name="PackagePublishedTurnInlayManagedWslSidecar" AfterTargets="Publish" Condition="'$(TurnInlayPackageManagedWslSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(PublishDir)' != ''">
+    <PropertyGroup>
+      <TurnInlaySidecarEnsureToolPath>@(TurnInlaySidecarEnsureTool-&gt;'%(FullPath)')</TurnInlaySidecarEnsureToolPath>
+      <TurnInlayManagedWslPackageSourceArg Condition="'$(TurnInlayManagedWslPackageSource)' != ''"> --managed-wsl-package-source &quot;$(TurnInlayManagedWslPackageSource)&quot;</TurnInlayManagedWslPackageSourceArg>
+      <TurnInlayManagedWslBuildDistroEnvironment Condition="'$(TurnInlayManagedWslBuildDistro)' != ''">TURNINLAY_MANAGED_WSL_BUILD_DISTRO=$(TurnInlayManagedWslBuildDistro)</TurnInlayManagedWslBuildDistroEnvironment>
+    </PropertyGroup>
+    <Error Condition="'$(TurnInlaySidecarEnsureToolPath)' == ''" Text="Unable to resolve TurnInlay.SidecarEnsure build output for managed WSL sidecar publish packaging." />
+    <Exec Command="dotnet &quot;$(TurnInlaySidecarEnsureToolPath)&quot; --target-dir &quot;$(PublishDir).&quot; --configuration &quot;$(Configuration)&quot; --repo-root &quot;$(MSBuildProjectDirectory)/../..&quot; --managed-wsl-package-only$(TurnInlayManagedWslPackageSourceArg)"
+          EnvironmentVariables="$(TurnInlayManagedWslBuildDistroEnvironment)"
+          StandardOutputImportance="High"
+          StandardErrorImportance="High" />
+  </Target>
+
+</Project>

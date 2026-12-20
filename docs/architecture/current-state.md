@@ -1,12 +1,12 @@
 # Current State
 
-Last updated: 2026-12-13
+Last updated: 2026-12-20
 
 This is a contributor mechanism dashboard, not public product-readiness evidence. Source presence and passing tests do not establish security, usability, platform support or release fitness. See [alpha status](../reference/alpha-status-and-known-limitations.md).
 
 ## Authority And Reading Order
 
-1. `AGENTS.md` owns operating policy, worktree/write boundaries and completion integrity.
+1. [Contributing](../../CONTRIBUTING.md) and `AGENTS.md` describe this source distribution.
 2. [Decisions](../decisions/README.md) own locked policy; the [native V2 clean break](../decisions/2026-11-01-native-v2-clean-break.md) governs the V1 boundary. The [2.5.1 decision](../decisions/2026-12-13-native-251.md) owns the current upgrade.
 3. [Product boundary](product-boundary.md) owns host/control/sample responsibilities.
 4. This dashboard owns current engineering state; [control contract](../reference/control-contract.md), [transcript projection](../reference/transcript-projection.md), and [compatibility](../reference/compatibility-versioning.md) own detailed current behavior.
@@ -14,7 +14,7 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 
 ## Native 2.5.1
 
-- **Current selection:** `2.5.1-avalonia.dev`, upstream gitlink `9a9cbfb0a29447442dab1992ef657f7be8a1a8ec`. Local Linux x64 build and headless suites passed on product `b5bc8c9f1`. [Decision and validation](../decisions/2026-12-13-native-251.md) record exact lineage, proof and limits. Older selections and test counts below are historical.
+- **Current selection:** `2.5.1-turninlay.dev`, upstream gitlink `c4cb8d880e8496db1538621e4a5f2d30f73cfdd3`. The [TurnInlay cutover](../reference/turninlay-cutover.md) changes public APIs, profile locations, private native attachment and build identity together. The [original 2.5.1 results](../decisions/2026-12-13-native-251.md) and older evidence below are historical, not validation of this pin.
 - Convergence retains all nine session extensions. The sidecar uses stock build targeting, decline handling and generic job results. Runtime no longer maintains per-workspace lease caches; catalog reads remain location-scoped even for deferred plugin invalidations. Controls shares one transcript capture across task observation and preparation. The sample only creates local or managed Ubuntu targets.
 - Subagents now run asynchronously. Existing approval routing, private profiles, independent child placement, retained history and [custom compaction](../reference/native-compaction.md) remain. Private automations default off. No optional parity UI was selected.
 - **Before activation:** back up the entire stopped private profile, not just the pane references or executable. Eligible work may resume on startup. Check automation configuration and old schedules; conversion refuses to discard unsupported rows. Do not delete the database to get past that refusal. If the [earlier one-time reset](../decisions/2026-11-05-tui-parity-phase-one.md) has not yet run, it clears **all private session allow/ask/deny overrides**, including restrictive ones. Project grants, conversations and configuration are preserved. A completed reset is not repeated.
@@ -27,7 +27,7 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 - Phase one adds native project approvals, typed notices/files/drafts/history, target drafts, retained-history actions and home separation. **Before deployment/upgrade activation, warn the operator: D8 clears all stored private session allow/ask/deny overrides once, including restrictive overrides; conversations, global/project configuration and native project grants are preserved.** No live-profile activation/reset occurred. Windows/managed-WSL execution, interactive default-app usability after frontend closure, real provider/account behavior, assistive certification and deployment are **not run**, outside local acceptance. Publication, protected-root closeout and cleanup are not requested.
 - User-facing contracts and the [phase-one decision](../decisions/2026-11-05-tui-parity-phase-one.md) describe the accepted local behavior. The following mechanism/proof sections retain the **accepted pre-phase-one baseline**; old source pins, artifact hashes, session-local approval wording and counts are historical, not current phase-one semantics or proof.
 
-## Product And Workflow
+## Product
 
 - Completion attention now waits for actual idle after background shell/subagent/image results and the parent's eligible final output. Intermediate completion identities cannot reappear when jobs retire; resuming work hides the completion dot. Approval/question attention and the existing workspace aggregate remain intact. [The control contract](../reference/control-contract.md#completion-dot-behavior-brief--2026-11-16) owns the behavior and headless/current-RID validation record; Windows/manual validation is not run.
 
@@ -41,15 +41,10 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 
 - Relative transcript file links now use the active session's canonical execution directory instead of the pane's original workspace. Directory context is captured per activation and also supplied to host callbacks; return moves, reattach and `/new` use the existing Runtime placement without changing pane/autosave identity. [The repair evidence](session-file-links.md) records regression proof and the separate Windows default-app checkpoint.
 
-- Parallel implementation remains available; its coordinator owns same-prompt integration and guarded worker cleanup into one retained task, without waiting for `dev_local` closeout. The `--into-task` route preserves existing upstream/artifact/operation safeguards. Workflow validation passed 136 cases/groups, final safety review found no material issue, and both responsiveness worker branches/worktrees were removed with their history preserved in `ai/ui-responsive`. [The worker-consolidation decision](../decisions/2026-11-15-worker-worktree-consolidation.md) owns exact proof and rollout state. Protected-root integration and primary-task cleanup remain separately authorized.
-
 - The bounded local responsiveness repair removes parity-added tool-result cache invalidation, moves cold Markdown parsing off the UI thread, narrows runtime event work, removes redundant target writes and discovery/Stop contention, and reduces composer/shell churn. UI handoffs retain their owning dispatcher; pending replies/preparation have truthful local feedback. Closeout revalidation passed build (zero warnings/errors), canonical fast (2,472/four existing Windows skips) and canonical all-slow (98/98). The user reported improved operation and authorized local closeout, not Internet publication. [The repair record](ui-responsiveness.md) preserves review, failures and the multiline-toggle layout observation; Windows/manual latency remains unmeasured.
 
-- The product is the reusable `.NET 10` Core/Runtime/Controls foundation under `src/`, centered on one embeddable `OpenCodeControl`, not a finished ADE shell. DebugHost and Zellij SampleHost are proof/starter shells. No `SampleOrchestration` exists or is authorized.
+- The product is the reusable `.NET 10` Core/Runtime/Controls foundation under `src/`, centered on one embeddable `AgentSessionView`, not a finished ADE shell. DebugHost and Zellij SampleHost are proof/starter shells. No `SampleOrchestration` exists or is authorized.
 - Hosts own workspace identity, shell/navigation, storage and retention policy, credentials/provider UX, approval policy and surrounding tools. Tool activity visibility does not imply host tool mediation. Native tool IDs normalize into the existing Core presentation; this upgrade does not redesign control chrome/layout.
-- Ordinary write work stays in the assigned task worktree. Local `dev_local` and the canonical filesystem upstream authority own guarded local integration; Internet publication, protected-root closeout and cleanup require their separate authority. Local-only upstream commits are valid local candidates, not publication blockers.
-- Cleanup readiness uses complete checked buffered NUL inventories and in-process literal owner derivation; exact generated web outputs and narrowly inspected Wrangler empty-metadata/diagnostic owners follow the [finishing decision](../decisions/2026-11-04-cleanup-readiness-finishing.md). Deadlines and guarded integration/deletion authority are unchanged; collector timing is not actual readiness acceptance.
-- Exact ignored Runtime and Controls test-project `TestResults` trees are admitted VSTest diagnostic owners; other nested result directories remain unknown. The existing worker validates the full collection before deletion and retains tracked/link/nested-Git guards. Authorized cleanup discards these local test diagnostics; see the [Controls follow-up](../decisions/2026-11-04-cleanup-readiness-finishing.md#controls-vstest-output-follow-up--2026-11-05).
 - Existing no-Developer-Tools, WSL-native-only, private-data, immutable-launch and host/control ownership boundaries remain unchanged. Detailed operating routes live in [the workflow playbook](../playbooks/agent-workflow-scripts.md), not in this dashboard.
 - Zellij remains an early host-owned shell with default exact pane/session shell-state recovery. Archive/reopen, broader recovery/retention, provider UI, final parity and Windows/manual reproof are not newly claimed by the native upgrade.
 
@@ -75,7 +70,7 @@ Prior accepted custom source: `3b4ef7bf2473bf325b61b358322f6accf5604870`, stampe
 - Snapshots are schema-3 body-free exact-session references; host-opt-in autosave uses `native-v2`. Old snapshots/session data are not imported or migrated. Private profile storage uses fresh `data/opencode-v2.db`; old external data stays untouched.
 - Generated header-only Basic authentication uses fixed user `opencode` and owned `OPENCODE_PASSWORD`. No `--pure` flag: PureMode selects the existing empty plugin source. SidecarEnsure builds `packages/cli` with `--skip-web-ui`, reads `cli-*` output, and retains `opencode-*` executable/archive names and exact source/RID/hash/provenance validation.
 - Explicit native API access is default-off. A verified helper borrows an enabled exact-identity owner or temporarily owns an unoccupied profile, exposing native HTTP/SSE/plugin RPC through a redirected-stdio connection scope. SQLite lifetime locking precedes native application boot; busy profiles never create a second database owner or poison unrelated startup. There is no global daemon, AuthSwitcher callback, auth policy or polling broker.
-- `experimental.avalonia.native_api_access` is read once from only the private profile's global `opencode.json(c)`. It replaces the public C# boolean and host environment opt-in; schemas/normalization/client generation recognize the field without granting project-level authority. Central config edits and propagation remain outside this task.
+- The current [native API permission](../reference/native-api-access.md), `experimental.turninlay.native_api_access`, is read once from only the private profile's global `opencode.json(c)`. Project configuration cannot grant access.
 - Native `compaction.auto_continue:false` pauses after successful compaction until fresh explicit input; background work/results survive without waking it. Independent `compaction.keep:false` installs summary-only model-visible context, not stored-transcript deletion. Compacted children return unfinished checkpoint results rather than errors/stale text. Defaults remain unchanged; opaque native compaction is explicitly incompatible with these opt-ins. [Reference](../reference/native-compaction.md) and [decision](../decisions/2026-11-03-native-compaction-controls.md) own details and pending proof.
 
 ## Retained Baseline Proof And Limits
@@ -117,6 +112,6 @@ The entries below retain the pre-phase-one baseline disposition. Phase one's D1â
 
 ## Other Retained Evidence
 
-- The [parent privacy guard](../decisions/2026-12-13-parent-privacy.md) checks staged and outgoing content. The December publication candidate is separate from private development ancestry. The [August branch snapshot](2026-11-01-sidecar-validation-history.md#publication-history-state) did not purge old GitHub objects; do not infer public readiness or merge the original history into a sanitized branch.
+- [Offline privacy checks](../playbooks/agent-workflow-scripts.md#parent-privacy-checks) supplement manual review; they are not a security audit.
 - Memory/lifecycle and clock incident failures remain in [the retained runtime record](2026-11-01-sidecar-validation-history.md#runtime-and-sidecar-truth) and their dated plans. Native replacement is not proof of the original Windows symptom or clock repair.
 - DumpMcp is separate non-product tooling; [its playbook](../playbooks/windows-dump-mcp.md) owns offline-session mechanics and operator proof. It does not authorize generic Windows interop.

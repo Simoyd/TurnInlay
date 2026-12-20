@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.0.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.1" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />
+    <PackageReference Include="xunit" Version="2.4.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.4.5">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector" Version="6.0.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TurnInlay.Controls\TurnInlay.Controls.csproj" />
+    <ProjectReference Include="..\..\src\TurnInlay.Runtime\TurnInlay.Runtime.csproj" />
+    <ProjectReference Include="..\..\tools\TurnInlay.SidecarEnsure\TurnInlay.SidecarEnsure.csproj" />
+    <ProjectReference Include="..\..\tools\TurnInlay.SidecarLauncher\TurnInlay.SidecarLauncher.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\TurnInlay.Testing\GlobalTestHostLock.cs" Link="GlobalTestHostLock.cs" />
+    <Compile Include="..\TurnInlay.Testing\SharedHeadlessTestSession.cs" Link="SharedHeadlessTestSession.cs" />
+  </ItemGroup>
+
+</Project>

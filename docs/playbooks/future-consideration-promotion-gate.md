@@ -1,5 +1,7 @@
 # Future Consideration Promotion Gate Playbook
 
+> Historical maintainer procedure, not instructions for this distribution. See [Contributing](../../CONTRIBUTING.md).
+
 Use this playbook when a future-looking, deferred, maybe-someday, research-only, historical, external/upstream-owned, or transient conversational item could shape current work.
 
 ## Core Rule

@@ -1,0 +1,405 @@
+<Styles xmlns="https://github.com/avaloniaui">
+  <Style Selector=":is(TextBlock).turnInlayChrome">
+    <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextBrush}" />
+  </Style>
+  <Style Selector=":is(TextBlock).turnInlayChrome.markdownText">
+    <Setter Property="LineHeight" Value="{DynamicResource AgentSessionViewMarkdownTextLineHeight}" />
+  </Style>
+  <Style Selector=":is(TextBlock).turnInlayChrome.markdownHeading">
+    <Setter Property="LineHeight" Value="{DynamicResource AgentSessionViewMarkdownHeadingLineHeight}" />
+  </Style>
+  <Style Selector=":is(TextBlock).turnInlayChrome.codeBlockLabel">
+    <Setter Property="LineHeight" Value="{DynamicResource AgentSessionViewCodeBlockLabelLineHeight}" />
+  </Style>
+  <Style Selector=":is(TextBlock).turnInlayChrome.codeBlockToken">
+    <Setter Property="LineHeight" Value="{DynamicResource AgentSessionViewCodeBlockTokenLineHeight}" />
+  </Style>
+  <Style Selector=":is(TextBlock).turnInlayChrome.codeBlockContent">
+    <Setter Property="LineHeight" Value="{DynamicResource AgentSessionViewCodeBlockTokenLineHeight}" />
+  </Style>
+  <Style Selector=":is(SelectableTextBlock).transcriptSelectableHitArea">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome">
+    <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewPanelElevatedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewButtonPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewButtonMinHeight}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome:pointerover">
+    <Setter Property="Background" Value="#283141" />
+    <Setter Property="BorderBrush" Value="#435066" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.primary">
+    <Setter Property="Foreground" Value="#0F1622" />
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewAccentStrongBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewAccentStrongBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.primary:pointerover">
+    <Setter Property="Background" Value="#A5C3FF" />
+    <Setter Property="BorderBrush" Value="#A5C3FF" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.danger">
+    <Setter Property="Background" Value="#2A2028" />
+    <Setter Property="BorderBrush" Value="#694153" />
+    <Setter Property="Foreground" Value="{StaticResource AgentSessionViewErrorTextBrush}" />
+  </Style>
+  <Style Selector="Button#CancelButton.turnInlayChrome.danger.composerPrimaryAction:disabled">
+    <Setter Property="Background" Value="#251D24" />
+    <Setter Property="BorderBrush" Value="#513443" />
+    <Setter Property="Foreground" Value="#B98292" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button#CancelButton.turnInlayChrome.danger.composerPrimaryAction:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#251D24" />
+    <Setter Property="BorderBrush" Value="#513443" />
+    <Setter Property="Foreground" Value="#B98292" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.composerPrimaryAction">
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewComposerPrimaryActionPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewComposerPrimaryActionMinHeight}" />
+    <Setter Property="MinWidth" Value="{DynamicResource AgentSessionViewComposerPrimaryActionMinWidth}" />
+    <Setter Property="Width" Value="{DynamicResource AgentSessionViewComposerPrimaryActionMinWidth}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource AgentSessionViewComposerSurfaceCornerRadius}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.ghost">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextMutedBrush}" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewGhostButtonPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewGhostButtonMinHeight}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.ghost#FilePartBlock">
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewTranscriptTextPadding}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource AgentSessionViewTranscriptBubbleCornerRadius}" />
+  </Style>
+  <!-- These new file/feedback surfaces keep the control-owned palette even when
+       the host Fluent theme supplies light pointer/disabled template values. -->
+  <Style Selector="Button.turnInlayChrome.ghost.retainedFile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewGhostPointerOverBackgroundBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.ghost.retainedFile:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextMutedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewAttachmentBackgroundBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.approvalFeedbackAction:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewGhostPointerOverBackgroundBrush}" />
+  </Style>
+  <Style Selector="TextBox#ApprovalFeedbackEditor.turnInlayChrome /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewComposerInputBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.pendingReplyAction:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextMutedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewPanelElevatedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewStrokeBrush}" />
+  </Style>
+
+  <Style Selector="Button.turnInlayChrome.ghost:pointerover">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewGhostPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewStrokeBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.ghost.composerSecondaryAction">
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewComposerSecondaryActionPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewComposerSecondaryActionMinHeight}" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="FontSize" Value="{DynamicResource AgentSessionViewComposerSecondaryActionFontSize}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.ghost.composerChipRemoveAction">
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewComposerChipRemovePadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewComposerChipRemoveMinHeight}" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.ghost.sessionErrorClear">
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewAccentStrongBrush}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.ghost.sessionErrorClear:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.turnInlayChrome.ghost.sessionErrorClear:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewAccentStrongBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewGhostPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewStrokeBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.ghost.sessionErrorClear:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewAccentBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.ghost.composerSuggestionAction">
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewComposerCommandRowPadding}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="MinHeight" Value="0" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.headerAction">
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewHeaderActionPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewHeaderActionMinHeight}" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.toolActivityChipButton">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewToolBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewToolStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource AgentSessionViewPillCornerRadius}" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewChipPadding}" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.toolActivityChipButton:pointerover">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewGhostPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewStrokeBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.taskProgressPanel">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewPanelSubtleBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewStrokeSoftBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource AgentSessionViewTaskProgressCornerRadius}" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewTaskProgressPadding}" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.taskProgressPanel:pointerover">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewGhostPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewStrokeBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.taskProgressPanel:pressed">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewPanelElevatedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewAccentPressedBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.taskProgressPanel:focus">
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewAccentBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.toolDetailToggle">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewToolDetailTogglePadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewToolDetailToggleMinHeight}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.toolDetailToggle:pointerover">
+    <Setter Property="Background" Value="#1D2531" />
+    <Setter Property="BorderBrush" Value="#2E3A4A" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.messageIconAction">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewMessageActionIconPadding}" />
+    <Setter Property="MinWidth" Value="24" />
+    <Setter Property="MinHeight" Value="24" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.messageIconAction:pointerover">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewGhostPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewStrokeBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.inlineSelector">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="5,2" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.inlineSelector:pointerover">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewSelectorPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewSelectorPointerOverStrokeBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.composerSelector">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewComposerSelectorPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewComposerSelectorMinHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource AgentSessionViewComposerSelectorFontSize}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.composerSelector:pointerover">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewSelectorPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewSelectorPointerOverStrokeBrush}" />
+  </Style>
+  <Style Selector="Button.turnInlayChrome.composerSelector:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewSelectorPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewSelectorPointerOverStrokeBrush}" />
+  </Style>
+  <Style Selector="ComboBox.turnInlayChrome">
+    <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewPanelSubtleBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewStrokeSoftBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource AgentSessionViewSelectorCornerRadius}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewSelectorMinHeight}" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewSelectorPadding}" />
+  </Style>
+  <Style Selector="ComboBox.turnInlayChrome.inlineSelector">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="4,0" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="ComboBox.turnInlayChrome.inlineSelector:pointerover">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewSelectorPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewSelectorPointerOverStrokeBrush}" />
+  </Style>
+  <Style Selector="ComboBox.turnInlayChrome.composerSelector">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewComposerSelectorMinHeight}" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewComposerSelectorPadding}" />
+    <Setter Property="FontSize" Value="{DynamicResource AgentSessionViewComposerSelectorFontSize}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="ComboBox.turnInlayChrome.composerSelector:pointerover">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewSelectorPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewSelectorPointerOverStrokeBrush}" />
+  </Style>
+  <Style Selector="ComboBox.turnInlayChrome.composerSelector:pointerover /template/ Border#Background">
+    <Setter Property="Background" Value="{StaticResource AgentSessionViewSelectorPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource AgentSessionViewSelectorPointerOverStrokeBrush}" />
+  </Style>
+  <Style Selector="TextBox.turnInlayChrome">
+    <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewComposerInputBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewStrokeSoftBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewTextBoxPadding}" />
+    <Setter Property="SelectionBrush" Value="#3B5F9C" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox.turnInlayChrome">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewComposerPromptBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewComposerPromptBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource AgentSessionViewComposerPromptCornerRadius}" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="LineHeight" Value="{DynamicResource AgentSessionViewComposerTextBoxLineHeight}" />
+    <Setter Property="MinLines" Value="{DynamicResource AgentSessionViewComposerTextBoxMinLines}" />
+    <Setter Property="MaxLines" Value="{DynamicResource AgentSessionViewComposerTextBoxMaxLines}" />
+    <Setter Property="MinHeight" Value="{DynamicResource AgentSessionViewComposerTextBoxMinHeight}" />
+    <Setter Property="Padding" Value="{DynamicResource AgentSessionViewComposerTextBoxPadding}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox.turnInlayChrome:pointerover">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewComposerPromptPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewComposerPromptPointerOverBorderBrush}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox.turnInlayChrome:focus">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewComposerPromptFocusedBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewComposerPromptFocusedBorderBrush}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox.turnInlayChrome /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewComposerPromptBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewComposerPromptBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource AgentSessionViewComposerPromptCornerRadius}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox.turnInlayChrome:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewComposerPromptPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewComposerPromptPointerOverBorderBrush}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox.turnInlayChrome:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource AgentSessionViewComposerPromptFocusedBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentSessionViewComposerPromptFocusedBorderBrush}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox.turnInlayChrome /template/ TextBlock#PART_Placeholder">
+    <Setter Property="Height" Value="{DynamicResource AgentSessionViewComposerTextBoxLineHeight}" />
+    <Setter Property="LineHeight" Value="{DynamicResource AgentSessionViewComposerTextBoxLineHeight}" />
+    <Setter Property="MaxHeight" Value="{DynamicResource AgentSessionViewComposerTextBoxLineHeight}" />
+    <Setter Property="RenderTransform">
+      <TranslateTransform Y="{DynamicResource AgentSessionViewComposerTextPresenterTopTrim}" />
+    </Setter>
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox.turnInlayChrome /template/ TextPresenter#PART_TextPresenter">
+    <Setter Property="LineHeight" Value="{DynamicResource AgentSessionViewComposerTextBoxLineHeight}" />
+    <Setter Property="RenderTransform">
+      <TranslateTransform Y="{DynamicResource AgentSessionViewComposerTextPresenterTopTrim}" />
+    </Setter>
+  </Style>
+  <Style Selector="ScrollViewer#TranscriptScrollViewer.turnInlayChrome /template/ ScrollBar:vertical">
+    <Setter Property="Width" Value="{DynamicResource ScrollBarSize}" />
+    <Setter Property="Margin" Value="{DynamicResource AgentSessionViewVerticalScrollBarMargin}" />
+  </Style>
+  <Style Selector="ScrollViewer#TranscriptScrollViewer.turnInlayChrome /template/ ScrollBar:horizontal">
+    <Setter Property="Height" Value="{DynamicResource ScrollBarSize}" />
+    <Setter Property="Margin" Value="{DynamicResource AgentSessionViewHorizontalScrollBarMargin}" />
+  </Style>
+  <Style Selector="ScrollViewer#TranscriptScrollViewer.turnInlayChrome">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="StackPanel.turnInlayChrome.transcriptMessageRoot">
+    <Setter Property="Margin" Value="{DynamicResource AgentSessionViewTranscriptGroupMargin}" />
+  </Style>
+  <Style Selector="StackPanel.turnInlayChrome.transcriptMessageRoot.tightTrailing">
+    <Setter Property="Margin" Value="{DynamicResource AgentSessionViewTranscriptTightTrailingGroupMargin}" />
+  </Style>
+  <Style Selector="ItemsRepeater#TranscriptItems.turnInlayChrome">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="CheckBox.turnInlayChrome">
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextBrush}" />
+  </Style>
+  <Style Selector="TextBlock.turnInlayChrome.taskStatusGlyph">
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewTextMutedBrush}" />
+  </Style>
+  <Style Selector="TextBlock.turnInlayChrome.taskStatusGlyph.error">
+    <Setter Property="Foreground" Value="{DynamicResource AgentSessionViewErrorTextBrush}" />
+  </Style>
+  <Style Selector="Grid.turnInlayChrome.taskRunningIndicator">
+    <Style.Animations>
+      <Animation Duration="0:0:0.9" IterationCount="INFINITE" Easing="LinearEasing">
+        <KeyFrame Cue="0%">
+          <Setter Property="RotateTransform.Angle" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="RotateTransform.Angle" Value="360" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Grid.turnInlayChrome.startupSpinner">
+    <Style.Animations>
+      <Animation Duration="0:0:0.9" IterationCount="INFINITE" Easing="LinearEasing">
+        <KeyFrame Cue="0%">
+          <Setter Property="RotateTransform.Angle" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="RotateTransform.Angle" Value="360" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+</Styles>

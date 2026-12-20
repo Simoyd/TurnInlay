@@ -1,5 +1,7 @@
 # Implementation Gap Check Skill
 
+> Historical maintainer procedure, not instructions for this distribution. See [Contributing](../../CONTRIBUTING.md).
+
 Use this prompting style after a substantial implementation lands and the user wants an honest, evidence-backed review of what did not reach 100% completion.
 
 This is a prompting skill, not product authority. Repo docs, plans, code, tests, validation output, and git state remain the source of truth.

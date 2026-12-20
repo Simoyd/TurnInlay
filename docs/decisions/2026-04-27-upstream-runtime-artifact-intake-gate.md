@@ -3,15 +3,15 @@
 Date: 2026-04-27
 
 ## Decision
-Upstream OpenCode source truth and OpenCodeAvalonia runtime artifact truth must not drift silently.
+Upstream OpenCode source truth and TurnInlay runtime artifact truth must not drift silently.
 
 This gate is scoped by `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md`: artifact proof is for this repo's selected custom sidecar identity, not dynamic compatibility with arbitrary OpenCode sidecar versions.
 
 Supersession note: `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` removes release-version-only and explicit source-launch acceptance. Current built-in execution requires the exact stamped development identity and a one-shot immutable launch ticket.
 
-Any change that adds or modifies upstream OpenCode source and is consumed by `OpenCodeAvalonia.Runtime`, the reusable control, DebugHost, or a future sample host is incomplete until one of these is true:
+Any change that adds or modifies upstream OpenCode source and is consumed by `TurnInlay.Runtime`, the reusable control, DebugHost, or a future sample host is incomplete until one of these is true:
 
-- the supported custom runnable sidecar artifact used by `OpenCodeRuntimeSidecarResolver` is updated to include the upstream commit and the task records the artifact provenance
+- the supported custom runnable sidecar artifact used by `TurnInlayRuntimeSidecarResolver` is updated to include the upstream commit and the task records the artifact provenance
 - an app-local or override custom sidecar path is intentionally documented as the supported artifact for that feature and validated as the running artifact
 - the feature is unavailable/fail-closed until the repo-selected custom sidecar for this repo version contains the upstream change
 
@@ -29,7 +29,7 @@ Every plan or commit that introduces an upstream-runtime seam must record:
 
 - upstream OpenCode commit hash
 - upstream base tag or release line used for the fork change
-- parent OpenCodeAvalonia gitlink commit
+- parent TurnInlay gitlink commit
 - exact stamped development artifact path class and version
 - whether the supported sidecar artifact contains the upstream commit
 - runtime cache key or install path when it affects repeatability
