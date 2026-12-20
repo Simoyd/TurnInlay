@@ -494,7 +494,7 @@ Manual provider setup launchers are included next to the executable:
 - ``turninlay-package-windows.cmd`` uses the packaged Windows OpenCode executable and ``%LOCALAPPDATA%/TurnInlay/$InstallId/sidecar-state/``.
 - ``turninlay-package-wsl.cmd`` provisions the packaged ``runtimes/linux-x64/native`` asset in Ubuntu and uses ```$HOME/.local/state/turninlay/$InstallId/sidecar-state/`` inside that distro. Windows and WSL provider credentials and configuration are separate physical stores that share only the install label.
 
-Close the SampleHost before configuring the same profile. ``TurnInlay.SidecarLauncher.exe`` verifies the selected binary, starts or borrows the authenticated foreground server and connects the client. It does not use ambient ``opencode`` from ``PATH``. No arguments opens the OpenCode TUI; pass ``-Cli`` for explicit OpenCode CLI arguments.
+Before configuring the same profile, close the SampleHost. Run either ``.cmd`` wrapper without arguments to open the OpenCode TUI, or pass ``-Cli`` followed by explicit OpenCode CLI arguments. The wrappers use ``TurnInlay.SidecarLauncher.exe`` to verify the selected binary, start or borrow the authenticated foreground server and connect the client with ``OPENCODE_DISABLE_AUTOUPDATE=1``. They do not use ambient ``opencode`` from ``PATH``.
 
 $sidecarReadme
 

@@ -42,14 +42,14 @@ internal static class Program
 
     private static async Task<int> LaunchCurrentAsync(IReadOnlyList<string> args, bool hold = false)
     {
-        var root = ReadRequiredOption(args, "--root");
-        var openCodeArgs = ReadRemainder(args);
+        var (options, openCodeArgs) = ReadOptions(args, managedWsl: false);
+        var root = options.GetValueOrDefault("--root") ?? throw new ArgumentException("Missing required option --root.");
+        var sidecarEnvironmentRoot = TurnInlaySidecarConnectionSecurity.ResolvePrivateSidecarStateRoot(
+            options.GetValueOrDefault("--profile-root") ?? Environment.GetEnvironmentVariable("TURNINLAY_ENVIRONMENT_ROOT"));
         ValidateClientArguments(openCodeArgs);
         ValidateHold(hold, openCodeArgs);
         using var lifetime = new CancellationTokenSource();
         var input = hold ? ObserveConnectionInputAsync(lifetime) : null;
-        var sidecarEnvironmentRoot = TurnInlaySidecarConnectionSecurity.ResolvePrivateSidecarStateRoot(
-            ReadOptionalOption(args, "--profile-root") ?? Environment.GetEnvironmentVariable("TURNINLAY_ENVIRONMENT_ROOT"));
         var launch = await TurnInlayServerProcess.CreateLaunchAsync(
             new TurnInlaySidecarLeaseRequest(Environment.CurrentDirectory, "127.0.0.1", 0, !hold,
                 SidecarEnvironmentRoot: sidecarEnvironmentRoot, NativeApiConnect: true), lifetime.Token, root).ConfigureAwait(false);
@@ -86,11 +86,11 @@ internal static class Program
 
     private static async Task<int> LaunchManagedWslAsync(IReadOnlyList<string> args, bool hold = false)
     {
-        var root = ReadRequiredOption(args, "--package-root");
-        var stateLabel = ReadRequiredOption(args, "--state-label");
-        var target = ReadOptionalOption(args, "--target") ?? "Wsl";
-        var requestedDistro = ReadOptionalOption(args, "--distro");
-        var openCodeArgs = ReadRemainder(args);
+        var (options, openCodeArgs) = ReadOptions(args, managedWsl: true);
+        var root = options.GetValueOrDefault("--package-root") ?? throw new ArgumentException("Missing required option --package-root.");
+        var stateLabel = options.GetValueOrDefault("--state-label") ?? throw new ArgumentException("Missing required option --state-label.");
+        var target = options.GetValueOrDefault("--target") ?? "Wsl";
+        var requestedDistro = options.GetValueOrDefault("--distro");
         ValidateClientArguments(openCodeArgs);
         ValidateHold(hold, openCodeArgs);
         using var lifetime = new CancellationTokenSource();
@@ -246,53 +246,26 @@ internal static class Program
         }
     }
 
-    private static string ReadRequiredOption(IReadOnlyList<string> args, string name)
+    internal static (Dictionary<string, string> Options, IReadOnlyList<string> ClientArguments) ReadOptions(
+        IReadOnlyList<string> args, bool managedWsl)
     {
-        var value = ReadOptionalOption(args, name);
-        if (string.IsNullOrWhiteSpace(value))
+        // Never infer a default profile from an unrecognized or ambiguous selector.
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var index = 0; index < args.Count; index += 2)
         {
-            throw new ArgumentException($"Missing required option {name}.");
-        }
-
-        return value;
-    }
-
-    private static string? ReadOptionalOption(IReadOnlyList<string> args, string name)
-    {
-        for (var index = 0; index < args.Count; index++)
-        {
-            if (string.Equals(args[index], "--", StringComparison.Ordinal))
-            {
-                break;
-            }
-
-            if (!string.Equals(args[index], name, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (index + 1 >= args.Count || args[index + 1].StartsWith("--", StringComparison.Ordinal))
-            {
+            var name = args[index];
+            if (name == "--") return (options, args.Skip(index + 1).ToArray());
+            var known = managedWsl
+                ? name is "--package-root" or "--state-label" or "--target" or "--distro"
+                : name is "--root" or "--profile-root";
+            if (!known) throw new ArgumentException("Unknown launcher option. Use separate option and value arguments.");
+            if (index + 1 >= args.Count || args[index + 1].StartsWith("--", StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(args[index + 1]))
                 throw new ArgumentException($"{name} requires a value.");
-            }
-
-            return args[index + 1];
+            if (!options.TryAdd(name, args[index + 1]))
+                throw new ArgumentException($"{name} may be specified only once.");
         }
-
-        return null;
-    }
-
-    private static IReadOnlyList<string> ReadRemainder(IReadOnlyList<string> args)
-    {
-        for (var index = 0; index < args.Count; index++)
-        {
-            if (string.Equals(args[index], "--", StringComparison.Ordinal))
-            {
-                return args.Skip(index + 1).ToArray();
-            }
-        }
-
-        return [];
+        return (options, []);
     }
 
     private static string ResolveWslExe()

@@ -10,6 +10,19 @@ namespace TurnInlay.Runtime.Tests;
 
 public sealed class ProviderSetupTests
 {
+    [Fact]
+    public void NativeLauncherRejectsAmbiguousProfileOptionsBeforeReadingClientArguments()
+    {
+        Assert.Throws<ArgumentException>(() => LauncherProgram.ReadOptions(["--profile-root="], false));
+        Assert.Throws<ArgumentException>(() => LauncherProgram.ReadOptions(["--profile-root=other"], false));
+        Assert.Throws<ArgumentException>(() => LauncherProgram.ReadOptions(["--profile-root", ""], false));
+        Assert.Throws<ArgumentException>(() => LauncherProgram.ReadOptions(["--profile-root", "one", "--profile-root", "two"], false));
+        Assert.Throws<ArgumentException>(() => LauncherProgram.ReadOptions(["--state-label", "one", "--state-label", "two"], true));
+        var (options, client) = LauncherProgram.ReadOptions(["--profile-root", "profile one", "--", "run", "--profile-root"], false);
+        Assert.Equal("profile one", options["--profile-root"]);
+        Assert.Equal(["run", "--profile-root"], client);
+    }
+
     [Theory]
     [InlineData("--server=http://localhost:1")]
     [InlineData("--standalone")]

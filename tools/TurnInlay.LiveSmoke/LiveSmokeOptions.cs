@@ -166,6 +166,15 @@ internal sealed record LiveSmokeOptions(
             return false;
         }
 
+        foreach (var name in new[] { "--source-profile", "--out", "--workspace", "--sidecar-root" })
+        {
+            if (values.TryGetValue(name, out var path) && (path.Length == 0 || path != path.Trim()))
+            {
+                error = $"{name} requires a path without surrounding whitespace.";
+                return false;
+            }
+        }
+
         var separator = model.IndexOf('/');
         if (separator <= 0 || separator == model.Length - 1 || model.IndexOf('/', separator + 1) >= 0)
         {
@@ -228,7 +237,7 @@ internal sealed record LiveSmokeOptions(
 
         options = new LiveSmokeOptions(
             false,
-            Path.GetFullPath(workspace.Trim()),
+            Path.GetFullPath(workspace),
             prompt.Trim(),
             string.IsNullOrWhiteSpace(inactiveWorkspacePrompt) ? null : inactiveWorkspacePrompt.Trim(),
             string.IsNullOrWhiteSpace(setupPrompt) ? null : setupPrompt.Trim(),
@@ -244,9 +253,9 @@ internal sealed record LiveSmokeOptions(
             detachControlDuringTask,
             taskRemountCycles,
             enableBackgroundSubagents,
-            Path.GetFullPath(sourceProfile.Trim()),
-            Path.GetFullPath(outputRoot.Trim()),
-            string.IsNullOrWhiteSpace(sidecarRoot) ? null : Path.GetFullPath(sidecarRoot.Trim()));
+            Path.GetFullPath(sourceProfile),
+            Path.GetFullPath(outputRoot),
+            sidecarRoot is null ? null : Path.GetFullPath(sidecarRoot));
         return true;
     }
 

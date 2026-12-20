@@ -19,6 +19,15 @@ public sealed class LiveSmokeTests
         Assert.Contains("--prompt is required", blankError, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("profile ")]
+    [InlineData(" profile")]
+    public void SourceProfileCannotBeRedirectedByTrimming(string value)
+    {
+        Assert.False(LiveSmokeOptions.TryParse(["--prompt", "fixture", "--source-profile", value], out _, out var error));
+        Assert.Contains("--source-profile", error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ExplicitPromptRetainsRequestedRunTargetDefaults()
     {
