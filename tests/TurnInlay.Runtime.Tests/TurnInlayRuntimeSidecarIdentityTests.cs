@@ -140,7 +140,7 @@ public sealed class TurnInlayRuntimeSidecarIdentityTests
             Environment.SetEnvironmentVariable("TURNINLAY_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("TURNINLAY_RUNTIME_ASSET_ROOT", null);
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => TurnInlayRuntimeSidecarResolver.ResolveAsync(CancellationToken.None));
-            Assert.Contains("No exact stamped TurnInlay dev sidecar", error.Message, StringComparison.Ordinal);
+            Assert.Contains("No development sidecar with the required stamp", error.Message, StringComparison.Ordinal);
             Assert.Contains(TurnInlayRuntimeSidecarResolver.ExpectedCustomDevVersion, error.Message, StringComparison.Ordinal);
             Assert.Contains(TurnInlayRuntimeSidecarResolver.ExpectedForkSourceCommit, error.Message, StringComparison.Ordinal);
         }

@@ -1700,7 +1700,7 @@ public sealed partial class AgentSessionViewTests
             ];
             var control = new AgentSessionView { Session = fakeSession };
 
-            await WaitUntilAsync(() => string.Equals(ReadProperty<string>(control.DataContext!, "TitleText"), "TurnInlay", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => string.Equals(ReadProperty<string>(control.DataContext!, "TitleText"), "Session", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
             await WaitForLayoutAsync(4);
             var beforeDiagnostics = await control.ExportDiagnosticSnapshotAsync(new TurnInlayDiagnosticCaptureOptions(HistoryLimit: 100));
             var beforeSyncAppliedSequence = beforeDiagnostics.SyncEvents
@@ -1714,7 +1714,7 @@ public sealed partial class AgentSessionViewTests
             await WaitForTranscriptAsync(control);
 
             var afterDiagnostics = await control.ExportDiagnosticSnapshotAsync(new TurnInlayDiagnosticCaptureOptions(HistoryLimit: 100));
-            Assert.Equal("TurnInlay", ReadProperty<string>(control.DataContext!, "TitleText"));
+            Assert.Equal("Session", ReadProperty<string>(control.DataContext!, "TitleText"));
             Assert.Contains(afterDiagnostics.SyncEvents, entry => entry.ChangeKind == nameof(TurnInlaySessionChangeKind.SessionCatalog) && entry.Scope == nameof(AgentSessionViewSyncScope.None));
             Assert.DoesNotContain(
                 afterDiagnostics.SyncEvents,

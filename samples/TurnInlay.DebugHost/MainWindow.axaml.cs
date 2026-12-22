@@ -386,8 +386,8 @@ public partial class MainWindow : Window
             _activeSessionId = ControlSurface.ActiveSessionId;
             UpdateNavigationStatus();
             SetSampleStatus(restart
-                ? "Control restarted. The first prompt, slash command, or shell command creates the OpenCode session if needed."
-                : "Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
+                ? "Control restarted. The first prompt, slash command, or shell command creates the session if needed."
+                : "Control initialized. The first prompt, slash command, or shell command creates the session.");
             var label = restart ? "control restart" : "auto-start";
             AppendDebugEntry(_activeSessionId is null ? $"{label} completed without an active session" : $"{label} attached active session: {_activeSessionId}");
         }
@@ -590,7 +590,7 @@ public partial class MainWindow : Window
         }
         catch (NotSupportedException ex)
         {
-            SetSampleStatus($"Visible context history is not supported by the active OpenCode sidecar. No prompt was submitted. {ex.Message}");
+            SetSampleStatus($"Visible context history is not supported by the active runtime. No prompt was submitted. {ex.Message}");
             AppendDebugEntry($"visible context append failed: {ex.Message}");
         }
         catch (Exception ex)

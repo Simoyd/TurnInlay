@@ -9,12 +9,12 @@ if errorlevel 1 (
 
 set "PACKAGE_ROOT=%CD%"
 if not exist "%PACKAGE_ROOT%\turninlay-package.json" (
-    echo Packaged OpenCode launcher requires turninlay-package.json next to the launcher. 1>&2
+    echo The sidecar launcher requires turninlay-package.json next to it. 1>&2
     popd >nul
     exit /b 1
 )
 
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%PACKAGE_ROOT%\open-turninlay-package.ps1" -Target Windows %*
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%PACKAGE_ROOT%\open-sidecar-package.ps1" -Target Windows %*
 set "EXIT_CODE=%ERRORLEVEL%"
 
 popd >nul

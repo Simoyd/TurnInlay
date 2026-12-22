@@ -47,7 +47,7 @@ dotnet run --project samples/TurnInlay.DebugHost
 2. Replace the **Workspace** value, which can default to your home directory, with an existing, disposable folder containing no secrets. Select **Start / Restart**.
 3. Check the provider and model before sending anything. Prompts and file contents may leave your machine. Review tool requests carefully. A workspace path is **not** a sandbox.
 
-For an example of tabs, split panes and multiple sessions, see the [Zellij-style sample](samples/TurnInlay.ZellijSampleHost/README.md). Unlike DebugHost, it can start multiple panes on launch and restore previous workspaces. By default it can save drafts and attachments in cleartext.
+For an example of tabs, split panes and multiple sessions, see the [Zellij-style sample](samples/TurnInlay.ZellijSampleHost/README.md). Unlike DebugHost, it can start multiple panes on launch and restore previous workspaces. By default it can save drafts and attachments in cleartext. On Windows, use the [sidecar launchers](docs/playbooks/agent-workflow-scripts.md#sidecar-launchers) to configure providers for its Windows or managed Ubuntu WSL profile.
 
 ## What works today?
 

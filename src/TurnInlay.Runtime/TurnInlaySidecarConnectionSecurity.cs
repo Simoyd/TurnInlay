@@ -50,7 +50,7 @@ internal sealed class TurnInlaySidecarConnectionCredentials
 
     public override string ToString()
     {
-        return "<redacted OpenCode sidecar credentials>";
+        return "<redacted sidecar credentials>";
     }
 }
 
@@ -125,17 +125,17 @@ internal static class TurnInlaySidecarConnectionSecurity
         ArgumentNullException.ThrowIfNull(endpoint);
 
         var normalizedHostname = NormalizeBuiltInHostname(configuredHostname);
-        ValidateEndpointShape(endpoint, allowHttps: false, requireLoopback: true, "built-in OpenCode sidecar endpoint");
+        ValidateEndpointShape(endpoint, allowHttps: false, requireLoopback: true, "built-in sidecar endpoint");
 
         if (!HasExplicitPort(endpoint))
         {
-            throw new ArgumentException("The built-in OpenCode sidecar endpoint must include an explicit port.", nameof(endpoint));
+            throw new ArgumentException("The built-in sidecar endpoint must include an explicit port.", nameof(endpoint));
         }
 
         if (configuredPort > 0 && endpoint.Port != configuredPort)
         {
             throw new InvalidOperationException(
-                $"The built-in OpenCode sidecar reported endpoint port {endpoint.Port}, but the configured port is {configuredPort}.");
+                $"The built-in sidecar reported endpoint port {endpoint.Port}, but the configured port is {configuredPort}.");
         }
 
         _ = normalizedHostname;
@@ -187,7 +187,7 @@ internal static class TurnInlaySidecarConnectionSecurity
     public static Uri ValidateAdvancedEndpoint(Uri endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        ValidateEndpointShape(endpoint, allowHttps: true, requireLoopback: false, "advanced OpenCode server endpoint");
+        ValidateEndpointShape(endpoint, allowHttps: true, requireLoopback: false, "external server endpoint");
         return endpoint;
     }
 
@@ -312,7 +312,7 @@ internal static class TurnInlaySidecarConnectionSecurity
         var actual = response.RequestMessage?.RequestUri;
         if (actual is not null && actual != expected)
         {
-            throw new InvalidOperationException("OpenCode request redirected unexpectedly.");
+            throw new InvalidOperationException("The request redirected unexpectedly.");
         }
     }
 
@@ -428,7 +428,7 @@ internal static class TurnInlaySidecarConnectionSecurity
         if (string.IsNullOrWhiteSpace(hostname))
         {
             throw new ArgumentException(
-                "Built-in OpenCode sidecars must bind to a loopback hostname: 127.0.0.1, localhost, or ::1.",
+                "Built-in sidecars must bind to a loopback hostname: 127.0.0.1, localhost, or ::1.",
                 nameof(hostname));
         }
 
@@ -445,7 +445,7 @@ internal static class TurnInlaySidecarConnectionSecurity
         }
 
         throw new ArgumentException(
-            "Built-in OpenCode sidecars must bind only to 127.0.0.1, localhost, or ::1.",
+            "Built-in sidecars must bind only to 127.0.0.1, localhost, or ::1.",
             nameof(hostname));
     }
 
@@ -453,7 +453,7 @@ internal static class TurnInlaySidecarConnectionSecurity
     {
         if (port is < 0 or > 65535)
         {
-            throw new ArgumentOutOfRangeException(nameof(port), port, "OpenCode sidecar port must be between 0 and 65535.");
+            throw new ArgumentOutOfRangeException(nameof(port), port, "Sidecar port must be between 0 and 65535.");
         }
 
         return port;
@@ -514,7 +514,7 @@ internal static class TurnInlaySidecarConnectionSecurity
             }
 
             throw new ArgumentException(
-                "Built-in OpenCode sidecar endpoints must report only 127.0.0.1, localhost, or ::1.",
+                "Built-in sidecar endpoints must report only 127.0.0.1, localhost, or ::1.",
                 nameof(hostname));
         }
 

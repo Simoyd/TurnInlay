@@ -1,8 +1,10 @@
 # Current State
 
-Last updated: 2026-12-20
+Last updated: 2026-12-22
 
 This is a contributor mechanism dashboard, not public product-readiness evidence. Source presence and passing tests do not establish security, usability, platform support or release fitness. See [alpha status](../reference/alpha-status-and-known-limitations.md).
+
+The [sidecar launchers](../playbooks/agent-workflow-scripts.md#sidecar-launchers) now use `sidecar-dev-*` or `sidecar-package-*` to distinguish the two profile sources. Session UI uses neutral labels. The framework identity, storage roots, native OpenCode interfaces and selected sidecar are unchanged.
 
 ## Authority And Reading Order
 

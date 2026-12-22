@@ -51,6 +51,7 @@ public sealed class MainWindow : Window
     private const int MaxConcurrentPaneShutdowns = 3;
     private const double DefaultWindowWidth = 1536;
     private const double DefaultWindowHeight = 832;
+    private const string ManagedWslSetupHelp = "On first managed WSL use, the app installs the sidecar in the selected distro's cache. It does not use sudo, write system/profile/workspace files, or copy Windows credentials. Provider configuration stays separate inside the target environment. To clear the sidecar cache, remove only turninlay/sidecars from the distro user's cache directory.";
     private static readonly DataFormat<string> PaneDragDataFormat = DataFormat.CreateInProcessFormat<string>("turninlay-zellij-pane-id");
     private static readonly TurnInlayPersistenceOptions PanePersistenceOptions = new()
     {
@@ -5593,7 +5594,7 @@ public sealed class MainWindow : Window
     private static string DescribeWorkspaceModelDefault(ZellijSampleTab tab)
     {
         return tab.WorkspaceDefaultModel is null
-            ? "unresolved until the OpenCode model catalog loads"
+            ? "unresolved until the model catalog loads"
             : tab.WorkspaceDefaultModel.ToString();
     }
 
@@ -5721,7 +5722,7 @@ public sealed class MainWindow : Window
         var catalog = state.Catalog;
         if (catalog.Status == ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed)
         {
-            _statusText = $"Could not start the built-in OpenCode sidecar while loading the model catalog for {state.TargetLabel}. {catalog.ErrorMessage} Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.";
+            _statusText = $"Could not start the built-in sidecar while loading the model catalog for {state.TargetLabel}. {catalog.ErrorMessage} Restart the app or use a host-level runtime reset before trying again.";
             return;
         }
 
@@ -5733,7 +5734,7 @@ public sealed class MainWindow : Window
 
         if (catalog.Status == ZellijSampleModelCatalogStatus.Empty)
         {
-            _statusText = $"OpenCode did not report any provider/model options for {state.TargetLabel}.";
+            _statusText = $"No providers or models were reported for {state.TargetLabel}.";
             return;
         }
 
@@ -5772,7 +5773,7 @@ public sealed class MainWindow : Window
         }
 
         _statusText = usedFirstRowFallback
-            ? $"Model catalog loaded for {state.TargetLabel}; no OpenCode default was reported for at least one workspace, so the first catalog row was used."
+            ? $"Model catalog loaded for {state.TargetLabel}; at least one workspace had no default, so the first catalog row was used."
             : repaired > 0
             ? $"Model catalog loaded for {state.TargetLabel}; repaired {repaired} target-scoped default model selection(s)."
             : $"Model catalog loaded for {state.TargetLabel}.";
@@ -5915,8 +5916,8 @@ public sealed class MainWindow : Window
         return state.Catalog.Status switch
         {
             ZellijSampleModelCatalogStatus.Loading => $"Start blocked for {ownerTab.Title} while the {state.TargetLabel} model catalog is loading.",
-            ZellijSampleModelCatalogStatus.Empty => $"Start blocked for {ownerTab.Title} because OpenCode did not report any provider/model options for {state.TargetLabel}. Retry after checking provider configuration.",
-            ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed => $"Start blocked for {ownerTab.Title} because built-in OpenCode sidecar startup failed while loading the {state.TargetLabel} model catalog. Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.",
+            ZellijSampleModelCatalogStatus.Empty => $"Start blocked for {ownerTab.Title}. No providers or models were reported for {state.TargetLabel}. Retry after checking provider configuration.",
+            ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed => $"Start blocked for {ownerTab.Title}. The built-in sidecar failed to start while loading the {state.TargetLabel} model catalog. Restart the app or use a host-level runtime reset before trying again.",
             ZellijSampleModelCatalogStatus.Failed => $"Start blocked for {ownerTab.Title} because model catalog resolution for {state.TargetLabel} failed before applying runtime configuration. {FormatCatalogFailureReason(state.Catalog)} {CreateCatalogFailureRetryGuidance(state.Catalog)}",
             _ => $"Start blocked for {ownerTab.Title} until a catalog-backed workspace default model is selected for {state.TargetLabel}.",
         };
@@ -7309,7 +7310,7 @@ public sealed class MainWindow : Window
                 Children =
                 {
                     new TextBlock { Text = "Change only this pane's workspace. Windows/local requires an existing local directory. Managed Ubuntu WSL uses an installed Ubuntu WSL2 distro with a non-root default user and a Linux workspace path.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = "On first managed WSL use, the app installs its OpenCode sidecar into an app-owned cache inside the selected distro. It does not use sudo, write system/profile/workspace files, or copy Windows credentials. Provider configuration stays separate inside the target environment. To clean it up, remove the app-owned TurnInlay cache directory from that distro user's cache/home area.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = ManagedWslSetupHelp, Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
                     new TextBlock { Text = "Target" },
                     targetSelector,
                     new TextBlock { Text = "Workspace path" },
@@ -8068,7 +8069,7 @@ public sealed class MainWindow : Window
 
         dialog.Content = CreateWorkspaceDialogContent(
             new TextBlock { Text = "Add a sample workspace. Windows/local requires an existing local directory. Managed Ubuntu WSL uses an installed Ubuntu WSL2 distro with a non-root default user and a Linux workspace path.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
-            new TextBlock { Text = "On first managed WSL use, the app installs its OpenCode sidecar into an app-owned cache inside the selected distro. It does not use sudo, write system/profile/workspace files, or copy Windows credentials. Provider configuration stays separate inside the target environment. To clean it up, remove the app-owned TurnInlay cache directory from that distro user's cache/home area.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = ManagedWslSetupHelp, Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
             new TextBlock { Text = "Workspace title" },
             titleBox,
             new TextBlock { Text = "Target" },
@@ -8203,7 +8204,7 @@ public sealed class MainWindow : Window
         {
             if (selectedSelection is null)
             {
-                statusText.Text = "Choose a provider and model from the loaded OpenCode catalog.";
+                statusText.Text = "Choose a provider and model from the catalog.";
                 statusText.Foreground = Brush.Parse("#FCA5A5");
                 return;
             }
@@ -8254,7 +8255,7 @@ public sealed class MainWindow : Window
     {
         if (tab.WorkspaceDefaultModel is not { } current)
         {
-            return "Workspace default: unresolved until the OpenCode model catalog loads.";
+            return "Workspace default: unresolved until the model catalog loads.";
         }
 
         var catalog = GetCatalogState(tab.Workspace).Catalog;
@@ -8269,8 +8270,8 @@ public sealed class MainWindow : Window
         return state.Catalog.Status switch
         {
             ZellijSampleModelCatalogStatus.Loading => $"Loading model catalog for {state.TargetLabel}...",
-            ZellijSampleModelCatalogStatus.Empty => $"OpenCode did not report any provider/model options for {state.TargetLabel}.",
-            ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed => $"Built-in OpenCode sidecar startup failed while loading the {state.TargetLabel} model catalog. Restart the app or use a host-level runtime reset before trying built-in sidecar startup again.",
+            ZellijSampleModelCatalogStatus.Empty => $"No providers or models were reported for {state.TargetLabel}.",
+            ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed => $"The built-in sidecar failed to start while loading the {state.TargetLabel} model catalog. Restart the app or use a host-level runtime reset before trying again.",
             ZellijSampleModelCatalogStatus.Failed => $"Could not load the model catalog for {state.TargetLabel}. Retry after checking provider configuration.",
             _ when tab.WorkspaceDefaultModel is not null && !state.Catalog.TryResolveSelection(tab.WorkspaceDefaultModel, out _) =>
                 "The persisted default is no longer in the loaded catalog. Choose a valid replacement before applying.",
@@ -8546,7 +8547,7 @@ public sealed class MainWindow : Window
                         new TextBlock { Text = tab.Title, FontWeight = FontWeight.SemiBold },
                         new TextBlock { Text = "Target" },
                         targetSelector,
-                        new TextBlock { Text = "Managed Ubuntu WSL uses an installed Ubuntu WSL2 distro with a non-root default user and a Linux workspace path. First use installs the app-owned OpenCode sidecar cache in that distro without sudo, system/profile/workspace writes, or Windows credential copying; provider configuration stays separate inside the target environment. To clean it up, remove the app-owned TurnInlay cache directory from that distro user's cache/home area.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+                        new TextBlock { Text = "Managed Ubuntu WSL uses an installed Ubuntu WSL2 distro with a non-root default user and a Linux workspace path. First use installs the sidecar in that distro's cache without sudo, system/profile/workspace writes, or Windows credential copying. Provider configuration stays separate inside the target environment. To clear the sidecar cache, remove only turninlay/sidecars from the distro user's cache directory.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
                         new TextBlock { Text = "Workspace path" },
                         CreatePathEditor(pathBox, browseButton),
                         managedWslPicker,

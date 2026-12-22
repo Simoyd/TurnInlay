@@ -168,7 +168,7 @@ public sealed partial class TurnInlayRuntimeSession : ITurnInlaySession, ITurnIn
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_initialized) return;
             _directory = _rootDirectory;
-            State = TurnInlaySessionState.Initializing; StatusText = "Starting native OpenCode"; Notify();
+            State = TurnInlaySessionState.Initializing; StatusText = "Connecting…"; Notify();
             if (_client is null)
             {
                 Uri endpoint;
@@ -235,7 +235,7 @@ public sealed partial class TurnInlayRuntimeSession : ITurnInlaySession, ITurnIn
         Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_lease?.IsRunning() == false) throw new IOException("The owned OpenCode sidecar exited.");
+        if (_lease?.IsRunning() == false) throw new IOException("The managed sidecar exited.");
         if (method != HttpMethod.Get)
         {
             lock (_sync)

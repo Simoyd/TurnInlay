@@ -197,7 +197,7 @@ internal sealed class TurnInlaySharedSidecarLeaseManager : ITurnInlaySidecarLeas
 
         if (entry is null)
         {
-            throw new InvalidOperationException("Failed to acquire an OpenCode sidecar lease entry.");
+            throw new InvalidOperationException("Failed to acquire a sidecar lease entry.");
         }
 
         ITurnInlayServerProcess process;
@@ -228,7 +228,7 @@ internal sealed class TurnInlaySharedSidecarLeaseManager : ITurnInlaySidecarLeas
 
         if (!process.IsRunning)
         {
-            var startupFailure = new InvalidOperationException("The shared OpenCode sidecar process exited before it could be leased.");
+            var startupFailure = new InvalidOperationException("The shared sidecar process exited before it could be leased.");
             var latchedStartupFailure = TryLatchStartupFailure(failureBucket, "process readiness", startupFailure);
             await ReleaseAsync(entry).ConfigureAwait(false);
             throw latchedStartupFailure ?? startupFailure;
@@ -498,12 +498,12 @@ internal sealed class TurnInlaySharedSidecarLeaseManager : ITurnInlaySidecarLeas
         if (exception is OperationCanceledException)
         {
             return new TurnInlayBuiltInSidecarStartupException(
-                $"OpenCode sidecar {stage} was canceled before manager-owned cancellation was requested.",
+                $"Sidecar {stage} was canceled before manager-owned cancellation was requested.",
                 exception);
         }
 
         return new TurnInlayBuiltInSidecarStartupException(
-            $"OpenCode sidecar {stage} failed. {exception.Message}",
+            $"Sidecar {stage} failed. {exception.Message}",
             exception);
     }
 
@@ -690,7 +690,7 @@ internal sealed class TurnInlaySharedSidecarLeaseManager : ITurnInlaySidecarLeas
         public InvalidOperationException CreateException()
         {
             return new InvalidOperationException(
-                $"OpenCode sidecar startup failed at {FailedAtUtc:O} during {Stage}. "
+                $"Sidecar startup failed at {FailedAtUtc:O} during {Stage}. "
                 + "Further built-in sidecar startup attempts are disabled for the same acquisition target until TurnInlayRuntime.ResetBuiltInSidecarStartupFailure() is called or the app restarts.",
                 Exception);
         }

@@ -259,6 +259,7 @@ else
     exit 2
   fi
 fi
+# App-only inspection must also strip launchers left by a previous package build.
 rm -f \
   "$publish_root/turninlay-package.json" \
   "$publish_root/README-PORTABLE.md" \
@@ -267,6 +268,9 @@ rm -f \
   "$publish_root/TurnInlay.SidecarLauncher.dll" \
   "$publish_root/TurnInlay.SidecarLauncher.deps.json" \
   "$publish_root/TurnInlay.SidecarLauncher.runtimeconfig.json" \
+  "$publish_root/sidecar-package-windows.cmd" \
+  "$publish_root/sidecar-package-wsl.cmd" \
+  "$publish_root/open-sidecar-package.ps1" \
   "$publish_root/turninlay-package-windows.cmd" \
   "$publish_root/turninlay-package-wsl.cmd" \
   "$publish_root/open-turninlay-package.ps1" \

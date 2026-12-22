@@ -7,6 +7,108 @@ namespace TurnInlay.Runtime.Tests;
 public sealed class WindowsDevArtifactResolverTests
 {
     [WindowsPowerShellFact]
+    public async Task ProviderLaunchersRequestOnlyTheirMissingTargetAndStopOnBuildFailure()
+    {
+        var root = CreateTestRoot();
+        try
+        {
+            var repo = CreateFakeRepo(root, "source checkout");
+            var source = Directory.GetParent(ResolveResolverPath())!.Parent!.FullName;
+            Directory.CreateDirectory(Path.Combine(repo, "scripts"));
+            foreach (var file in new[] { "sidecar-dev-windows.cmd", "sidecar-dev-wsl.cmd", "run-windows.cmd",
+                         "scripts/open-sidecar-dev.ps1", "scripts/resolve-windows-dev-artifact-root.ps1" })
+            {
+                File.Copy(Path.Combine(source, file), Path.Combine(repo, file));
+            }
+
+            // Exercise both real wrappers and the nested build without invoking Bun, WSL or a desktop app.
+            var project = Directory.CreateDirectory(Path.Combine(repo, "samples", "TurnInlay.ZellijSampleHost"));
+            File.WriteAllText(Path.Combine(project.FullName, "TurnInlay.ZellijSampleHost.csproj"), """
+                <Project DefaultTargets="Build">
+                  <Target Name="Restore" />
+                  <Target Name="Build">
+                    <WriteLinesToFile File="$(ArtifactsPath)/requested.txt"
+                                      Lines="$(TurnInlayEnsureDevSidecar),$(TurnInlayPackageManagedWslSidecar)" />
+                    <Error Text="Intentional staging failure" />
+                  </Target>
+                </Project>
+                """);
+
+            var resolved = await RunResolverAsync(ResolveResolverPath(), repo, root, "run-windows");
+            Assert.Equal(0, resolved.ExitCode);
+            var profileRoot = Path.Combine(root, "local");
+            foreach (var target in new[] { "windows", "wsl" })
+            {
+                var result = await RunProcessAsync("cmd.exe", ["/d", "/c", Path.Combine(repo, $"sidecar-dev-{target}.cmd")],
+                    root, new Dictionary<string, string> { ["LOCALAPPDATA"] = profileRoot });
+                Assert.NotEqual(0, result.ExitCode);
+                Assert.Contains("Intentional staging failure", result.StandardError);
+                Assert.DoesNotContain("Intentional staging failure", result.StandardOutput);
+                Assert.False(Directory.Exists(Path.Combine(profileRoot, "TurnInlay", "source-dev")));
+            }
+            Assert.Equal(["true,false", "false,true"], File.ReadAllLines(Path.Combine(resolved.StandardOutput, "requested.txt")));
+        }
+        finally
+        {
+            DeleteTestRoot(root);
+        }
+    }
+
+    [WindowsPowerShellFact]
+    public async Task StagingReachesHelperPublishAndReturnsWithoutLaunchingTheDesktop()
+    {
+        var root = CreateTestRoot();
+        try
+        {
+            var repo = CreateFakeRepo(root, "source checkout");
+            var resolver = ResolveResolverPath();
+            var launcher = Path.Combine(repo, "run-windows.cmd");
+            Directory.CreateDirectory(Path.Combine(repo, "scripts"));
+            File.Copy(resolver, Path.Combine(repo, "scripts", Path.GetFileName(resolver)));
+            File.Copy(Path.Combine(Directory.GetParent(resolver)!.Parent!.FullName, "run-windows.cmd"), launcher);
+
+            // Preserve the launcher's exact bytes. Only the two MSBuild projects are fixtures.
+            var sample = Directory.CreateDirectory(Path.Combine(repo, "samples", "TurnInlay.ZellijSampleHost"));
+            File.WriteAllText(Path.Combine(sample.FullName, "TurnInlay.ZellijSampleHost.csproj"), """
+                <Project DefaultTargets="Build">
+                  <Target Name="Restore" />
+                  <Target Name="Build">
+                    <WriteLinesToFile File="$(ArtifactsPath)/bin/TurnInlay.ZellijSampleHost/debug/TurnInlay.ZellijSampleHost.exe"
+                                      Lines="inert sample" />
+                  </Target>
+                </Project>
+                """);
+            var helper = Directory.CreateDirectory(Path.Combine(repo, "tools", "TurnInlay.SidecarLauncher"));
+            File.WriteAllText(Path.Combine(helper.FullName, "TurnInlay.SidecarLauncher.csproj"), """
+                <Project>
+                  <Target Name="Restore" />
+                  <Target Name="Publish">
+                    <ItemGroup>
+                      <Extension Include="exe;dll;deps.json;runtimeconfig.json" />
+                    </ItemGroup>
+                    <WriteLinesToFile File="$(PublishDir)/TurnInlay.SidecarLauncher.%(Extension.Identity)" Lines="inert helper" />
+                  </Target>
+                </Project>
+                """);
+
+            var result = await RunPowerShellAsync(root, new Dictionary<string, string>
+            {
+                ["TURNINLAY_TEST_LAUNCHER"] = launcher,
+                ["TURNINLAY_ENABLE_SENSITIVE_BUILD_DIAGNOSTICS"] = "",
+            }, "& $env:TURNINLAY_TEST_LAUNCHER --stage-wsl; exit $LASTEXITCODE");
+            Assert.Equal(0, result.ExitCode);
+            var log = File.ReadAllText(Assert.Single(Directory.EnumerateFiles(root, "launcher.log", SearchOption.AllDirectories)));
+            Assert.Contains("PASSED stage=samplehost-build", log);
+            Assert.Contains("PASSED stage=launcher-publish", log);
+            Assert.DoesNotContain("stage=samplehost-launch", log);
+        }
+        finally
+        {
+            DeleteTestRoot(root);
+        }
+    }
+
+    [WindowsPowerShellFact]
     public async Task ResolverSeparatesCheckoutsAndSupportsPipelineAndCmdCapture()
     {
         var root = CreateTestRoot();

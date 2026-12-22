@@ -52,7 +52,7 @@
         x:Name="TurnInlaySurface"
         Grid.Column="0"
         StartupMode="HostManaged"
-        AutomationProperties.Name="Embedded TurnInlay control" />
+        AutomationProperties.Name="Session view" />
 
     <Border Grid.Column="1" Background="{StaticResource DebugHostPanelBrush}" BorderBrush="{StaticResource DebugHostBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="14">
       <Grid RowDefinitions="Auto,*" RowSpacing="12">
@@ -66,7 +66,7 @@
             <Border Classes="section-card">
               <StackPanel Spacing="8">
                 <TextBlock Classes="section-title" Text="Startup" />
-                <TextBlock Classes="helper-copy" Text="Choose Windows/local or managed Ubuntu WSL. Managed Ubuntu WSL installs the app-owned OpenCode sidecar cache inside the selected Ubuntu WSL2 distro as the distro's non-root user; it does not use sudo, write system/profile/workspace files, or copy Windows credentials. Provider configuration remains inside the target environment. To clean it up, remove the app-owned TurnInlay cache directory from that distro user's cache/home area." />
+                <TextBlock Classes="helper-copy" Text="Choose Windows/local or managed Ubuntu WSL. Managed WSL installs the sidecar in the selected Ubuntu WSL2 distro's cache as a non-root user. It does not use sudo, write system/profile/workspace files, or copy Windows credentials. Provider configuration remains inside the target environment. To clear the sidecar cache, remove only turninlay/sidecars from the distro user's cache directory." />
                 <TextBlock Text="Target" />
                 <ComboBox
                     x:Name="TargetSelector"
@@ -82,7 +82,7 @@
                     Classes="debug-input"
                     AutomationProperties.Name="Workspace path"
                     PlaceholderText="Path to workspace"
-                    ToolTip.Tip="Existing workspace directory used by the built-in OpenCode runtime." />
+                    ToolTip.Tip="Existing workspace directory for this session." />
                 <common:ManagedWslWorkspacePicker x:Name="ManagedWslWorkspacePicker" />
                 <TextBlock Text="Storage root" />
                 <TextBox

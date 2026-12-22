@@ -169,9 +169,9 @@ function Assert-RequiredAppFiles {
         "TurnInlay.SidecarLauncher.dll",
         "TurnInlay.SidecarLauncher.deps.json",
         "TurnInlay.SidecarLauncher.runtimeconfig.json",
-        "turninlay-package-windows.cmd",
-        "turninlay-package-wsl.cmd",
-        "open-turninlay-package.ps1"
+        "sidecar-package-windows.cmd",
+        "sidecar-package-wsl.cmd",
+        "open-sidecar-package.ps1"
     )
     $missing = [System.Collections.Generic.List[string]]::new()
     foreach ($name in $required) {
@@ -419,10 +419,10 @@ if (-not $SkipPublish) {
     Invoke-CheckedCommand -StepName "dotnet restore Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("restore", $project, "-r", $RuntimeIdentifier, "-p:TurnInlayEnsureDevSidecar=false", "-p:TurnInlayPackageManagedWslSidecar=false")
     Invoke-CheckedCommand -StepName "dotnet clean Zellij SampleHost publish graph" -FilePath "dotnet" -Arguments @("clean", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:TurnInlayEnsureDevSidecar=false", "-p:TurnInlayPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false")
     Invoke-CheckedCommand -StepName "dotnet publish Zellij SampleHost portable app" -FilePath "dotnet" -Arguments @("publish", $project, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:TurnInlayEnsureDevSidecar=false", "-p:TurnInlayPackageManagedWslSidecar=false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
-    Invoke-CheckedCommand -StepName "dotnet restore OpenCode launcher helper" -FilePath "dotnet" -Arguments @("restore", $launcherHelperProject, "-r", $RuntimeIdentifier)
-    Invoke-CheckedCommand -StepName "dotnet clean OpenCode launcher helper" -FilePath "dotnet" -Arguments @("clean", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:DebugType=none", "-p:DebugSymbols=false")
+    Invoke-CheckedCommand -StepName "dotnet restore sidecar launcher" -FilePath "dotnet" -Arguments @("restore", $launcherHelperProject, "-r", $RuntimeIdentifier)
+    Invoke-CheckedCommand -StepName "dotnet clean sidecar launcher" -FilePath "dotnet" -Arguments @("clean", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "-p:DebugType=none", "-p:DebugSymbols=false")
     try {
-        Invoke-CheckedCommand -StepName "dotnet publish OpenCode launcher helper" -FilePath "dotnet" -Arguments @("publish", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
+        Invoke-CheckedCommand -StepName "dotnet publish sidecar launcher" -FilePath "dotnet" -Arguments @("publish", $launcherHelperProject, "-c", $Configuration, "-r", $RuntimeIdentifier, "--self-contained", "false", "-p:DebugType=none", "-p:DebugSymbols=false", "-p:EmbedUntrackedSources=false", "-p:EnableSourceLink=false", "-p:PublishRepositoryUrl=false", "-o", $publishRoot)
     } catch {
         Write-LauncherPublishFailureContext
         throw
@@ -430,13 +430,17 @@ if (-not $SkipPublish) {
 } elseif (-not (Test-Path $publishRoot)) {
     throw "SkipPublish was requested, but publish folder does not exist: $publishRoot"
 }
-foreach ($generatedPackageFile in @("turninlay-package.json", "README-PORTABLE.md", "SHA256SUMS.txt")) {
+# A reused publish folder can still contain the previous generated launchers.
+foreach ($generatedPackageFile in @(
+    "turninlay-package.json", "README-PORTABLE.md", "SHA256SUMS.txt",
+    "turninlay-package-windows.cmd", "turninlay-package-wsl.cmd", "open-turninlay-package.ps1"
+)) {
     $generatedPackagePath = Join-Path $publishRoot $generatedPackageFile
-    if (Test-Path $generatedPackagePath) { Remove-Item $generatedPackagePath -Force }
+    if (Test-Path -LiteralPath $generatedPackagePath -PathType Leaf) { Remove-Item -LiteralPath $generatedPackagePath -Force }
 }
-Copy-Item (Join-Path $repoRoot "scripts/package-launchers/turninlay-package-windows.cmd") (Join-Path $publishRoot "turninlay-package-windows.cmd") -Force
-Copy-Item (Join-Path $repoRoot "scripts/package-launchers/turninlay-package-wsl.cmd") (Join-Path $publishRoot "turninlay-package-wsl.cmd") -Force
-Copy-Item (Join-Path $repoRoot "scripts/open-turninlay-package.ps1") (Join-Path $publishRoot "open-turninlay-package.ps1") -Force
+Copy-Item (Join-Path $repoRoot "scripts/package-launchers/sidecar-package-windows.cmd") $publishRoot -Force
+Copy-Item (Join-Path $repoRoot "scripts/package-launchers/sidecar-package-wsl.cmd") $publishRoot -Force
+Copy-Item (Join-Path $repoRoot "scripts/open-sidecar-package.ps1") $publishRoot -Force
 Assert-RequiredAppFiles
 
 $ensureProject = Join-Path $repoRoot "tools/TurnInlay.SidecarEnsure/TurnInlay.SidecarEnsure.csproj"
@@ -489,12 +493,12 @@ Prerequisite: install the .NET 10 x64 Runtime or SDK on the Windows machine befo
 
 Direct EXE launch reads ``turninlay-package.json`` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
 
-Manual provider setup launchers are included next to the executable:
+Use the sidecar launchers next to the executable for provider setup:
 
-- ``turninlay-package-windows.cmd`` uses the packaged Windows OpenCode executable and ``%LOCALAPPDATA%/TurnInlay/$InstallId/sidecar-state/``.
-- ``turninlay-package-wsl.cmd`` provisions the packaged ``runtimes/linux-x64/native`` asset in Ubuntu and uses ```$HOME/.local/state/turninlay/$InstallId/sidecar-state/`` inside that distro. Windows and WSL provider credentials and configuration are separate physical stores that share only the install label.
+- ``sidecar-package-windows.cmd`` uses the packaged Windows sidecar and ``%LOCALAPPDATA%/TurnInlay/$InstallId/sidecar-state/``.
+- ``sidecar-package-wsl.cmd`` provisions the packaged ``runtimes/linux-x64/native`` asset in Ubuntu and uses ```$HOME/.local/state/turninlay/$InstallId/sidecar-state/`` inside that distro. Windows and WSL provider credentials and configuration are separate physical stores that share only the install label.
 
-Before configuring the same profile, close the SampleHost. Run either ``.cmd`` wrapper without arguments to open the OpenCode TUI, or pass ``-Cli`` followed by explicit OpenCode CLI arguments. The wrappers use ``TurnInlay.SidecarLauncher.exe`` to verify the selected binary, start or borrow the authenticated foreground server and connect the client with ``OPENCODE_DISABLE_AUTOUPDATE=1``. They do not use ambient ``opencode`` from ``PATH``.
+Before configuring the same profile, close the SampleHost. Run either ``.cmd`` wrapper without arguments to open the OpenCode TUI, or pass ``-Cli`` followed by CLI arguments. The wrappers use ``TurnInlay.SidecarLauncher.exe`` to verify the selected binary, start or borrow the authenticated foreground server and connect the client with ``OPENCODE_DISABLE_AUTOUPDATE=1``. They do not use ambient ``opencode`` from ``PATH``.
 
 $sidecarReadme
 

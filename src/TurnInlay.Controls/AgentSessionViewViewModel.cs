@@ -203,7 +203,7 @@ internal sealed record TurnInlayVariantPickerItem(string DisplayName, string? Va
 
 internal sealed partial class AgentSessionViewViewModel : INotifyPropertyChanged
 {
-    private const string DefaultTitleText = "TurnInlay";
+    private const string DefaultTitleText = "Session";
     private readonly Dictionary<string, TurnInlayMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TurnInlayTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
     private TurnInlayProjectionDiagnosticSnapshot _lastProjectionDiagnostics = TurnInlayProjectionDiagnosticSnapshot.Empty;
@@ -720,12 +720,11 @@ internal sealed partial class AgentSessionViewViewModel : INotifyPropertyChanged
 
     public bool ShowStartupProgress => IsStarting || State != TurnInlaySessionState.Uninitialized;
 
-    public string StartupOverlayTitle => IsStarting || State != TurnInlaySessionState.Uninitialized ? "Starting TurnInlay" : "TurnInlay not started";
+    public string StartupOverlayTitle => ShowStartupProgress ? "Starting…" : "Not started";
 
-    public string StartupOverlayDetail => IsStarting
-        || State != TurnInlaySessionState.Uninitialized
-        ? "Preparing the runtime and connecting the control."
-        : "Use the host start control when you are ready to bring this session online.";
+    public string StartupOverlayDetail => ShowStartupProgress
+        ? "Preparing the runtime."
+        : "Use the start control when you're ready.";
 
     public void SetControlStatus(string statusText, string? errorText)
     {

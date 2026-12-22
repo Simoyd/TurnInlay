@@ -1,5 +1,9 @@
 * text=auto eol=lf
 
+# CMD's label scanner needs CRLF even when the checkout lives in WSL.
+/run-windows.cmd text eol=crlf
+/debug-windows.cmd text eol=crlf
+
 *.png binary
 *.jpg binary
 *.jpeg binary

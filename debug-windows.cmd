@@ -1,4 +1,5 @@
 @echo off
+rem Keep CRLF: CMD can skip CALL and GOTO labels across 512-byte boundaries with LF.
 setlocal EnableExtensions DisableDelayedExpansion
 
 set "ARTIFACT_ROOT="
@@ -29,7 +30,7 @@ if defined TURNINLAY_MANAGED_WSL_BUILD_DISTRO call :validate_managed_wsl_distro
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" goto :finish
 
-echo Ensuring OpenCode dev sidecar and managed WSL package asset...
+echo Preparing the development sidecar and managed WSL package asset...
 dotnet run --project "tools\TurnInlay.SidecarEnsure\TurnInlay.SidecarEnsure.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --target-dir "%SIDECAR_TARGET_DIR%\." --configuration "Debug" --repo-root "%REPO_ROOT%" --include-managed-wsl-package
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" goto :sidecar_setup_failed
@@ -63,7 +64,7 @@ exit /b %EXIT_CODE%
 
 :repo_root_validation_failed
 set "EXIT_CODE=1"
-echo Launcher did not enter the TurnInlay repo root: %REPO_ROOT% 1>&2
+echo Launcher did not enter the repository root: %REPO_ROOT% 1>&2
 goto :finish
 
 :artifact_root_creation_failed
@@ -81,7 +82,7 @@ echo Artifact root creation did not produce a directory: %ARTIFACT_ROOT% 1>&2
 goto :finish
 
 :sidecar_setup_failed
-echo OpenCode dev sidecar setup failed with exit code %EXIT_CODE%. 1>&2
+echo Development sidecar setup failed with exit code %EXIT_CODE%. 1>&2
 goto :finish
 
 :debughost_build_failed

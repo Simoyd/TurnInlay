@@ -29,8 +29,8 @@ internal sealed record ZellijSampleModelCatalog(
         if (capabilities.ProviderCatalogRouteState != TurnInlayRuntimeRouteSupport.Supported)
         {
             var message = capabilities.ProviderCatalogRouteState == TurnInlayRuntimeRouteSupport.Unsupported
-                ? "The OpenCode provider catalog route is unavailable for this runtime."
-                : "The OpenCode provider catalog response was unavailable or incompatible.";
+                ? "The provider catalog route is unavailable for this runtime."
+                : "The provider catalog response was unavailable or incompatible.";
             return Failed(message);
         }
 
@@ -189,8 +189,7 @@ internal static class ZellijSampleModelCatalogLoader
     {
         return EnumerateExceptionChain(exception).Any(static current =>
             current.GetType().FullName == "TurnInlay.Runtime.TurnInlayBuiltInSidecarStartupException"
-            || current.Message.Contains("Built-in OpenCode sidecar", StringComparison.OrdinalIgnoreCase)
-            || current.Message.Contains("Further built-in sidecar startup attempts are disabled", StringComparison.OrdinalIgnoreCase));
+            || current.Message.Contains("Built-in sidecar", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string CreateExceptionMessage(Exception exception)

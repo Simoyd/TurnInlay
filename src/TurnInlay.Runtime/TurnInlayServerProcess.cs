@@ -121,7 +121,7 @@ internal sealed class TurnInlayServerProcess : ITurnInlayServerProcess
         catch (Exception ex)
         {
             throw new InvalidOperationException(
-                "Failed to resolve the exact stamped TurnInlay dev sidecar. Release-version, source-launch, old-cache, official, and ambient PATH fallbacks are not supported.",
+                "Failed to resolve the development sidecar with the required stamp. Release-version, source-launch, old-cache, official, and ambient PATH fallbacks are not supported.",
                 ex);
         }
     }
@@ -308,7 +308,7 @@ internal sealed class TurnInlayServerProcess : ITurnInlayServerProcess
         }
 
         throw new DirectoryNotFoundException(
-            "Could not resolve an existing neutral startup directory for the OpenCode sidecar process.");
+            "Could not resolve an existing neutral startup directory for the sidecar process.");
     }
 
     private static IEnumerable<string?> GetNeutralSidecarStartupDirectoryCandidates()
@@ -384,7 +384,7 @@ internal sealed class TurnInlayServerProcess : ITurnInlayServerProcess
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException($"Failed to start the OpenCode server process using {description}.", ex);
+            throw new InvalidOperationException($"Failed to start the sidecar process using {description}.", ex);
         }
 
         var standardOutputTask = DrainOutputAsync(process.StandardOutput, HandleOutput, ready);
@@ -413,7 +413,7 @@ internal sealed class TurnInlayServerProcess : ITurnInlayServerProcess
             }
 
             throw new InvalidOperationException(
-                $"Timed out waiting for the OpenCode server readiness marker using {description}. Redacted startup output:{Environment.NewLine}{diagnosticOutput}",
+                $"Timed out waiting for the sidecar readiness marker using {description}. Redacted startup output:{Environment.NewLine}{diagnosticOutput}",
                 ex);
         }
         catch
@@ -531,7 +531,7 @@ internal sealed class TurnInlayServerProcess : ITurnInlayServerProcess
         }
         catch (Exception ex)
         {
-            ready.TrySetException(new InvalidOperationException("Failed to read OpenCode server startup output.", ex));
+            ready.TrySetException(new InvalidOperationException("Failed to read sidecar startup output.", ex));
         }
     }
 
@@ -568,7 +568,7 @@ internal sealed class TurnInlayServerProcess : ITurnInlayServerProcess
         lock (output)
         {
             ready.TrySetException(new InvalidOperationException(
-                $"OpenCode server exited before startup completed using {description}. Exit code: {process.ExitCode?.ToString() ?? "unknown"}. Redacted startup output:{Environment.NewLine}{GetDiagnosticOutput(output)}"));
+                $"Sidecar exited before startup completed using {description}. Exit code: {process.ExitCode?.ToString() ?? "unknown"}. Redacted startup output:{Environment.NewLine}{GetDiagnosticOutput(output)}"));
         }
     }
 
@@ -599,7 +599,7 @@ internal sealed class TurnInlayServerProcess : ITurnInlayServerProcess
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new InvalidOperationException("Timed out probing authenticated OpenCode sidecar startup health.");
+            throw new InvalidOperationException("Timed out waiting for the authenticated sidecar health check.");
         }
 
         using (response)
@@ -614,7 +614,7 @@ internal sealed class TurnInlayServerProcess : ITurnInlayServerProcess
             throw new InvalidOperationException(
                 string.Format(
                     CultureInfo.InvariantCulture,
-                    "Authenticated OpenCode sidecar startup health probe failed with status {0}: {1}",
+                    "Authenticated sidecar startup health probe failed with status {0}: {1}",
                     (int)response.StatusCode,
                     body));
         }

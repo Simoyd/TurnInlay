@@ -61,7 +61,7 @@ internal static class TurnInlayManagedSidecarProcessLauncher
         try
         {
             return Process.Start(startInfo)
-                ?? throw new InvalidOperationException("Failed to start the verified interactive OpenCode process.");
+                ?? throw new InvalidOperationException("Failed to start the verified interactive client.");
         }
         finally
         {
@@ -109,7 +109,7 @@ internal sealed class SystemDiagnosticsProcessHandle : ITurnInlayManagedSidecarP
             if (!process.Start())
             {
                 process.Dispose();
-                throw new InvalidOperationException("Failed to start the OpenCode server process.");
+                throw new InvalidOperationException("Failed to start the sidecar process.");
             }
         }
         finally
@@ -302,7 +302,7 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
                 var error = Marshal.GetLastPInvokeError();
                 throw CreateStartupException(
                     "CreateProcessW",
-                    "Failed to create the OpenCode server process for Windows Job Object containment",
+                    "Failed to create the sidecar process for Windows Job Object containment",
                     description,
                     error,
                     launchDiagnostics);
@@ -317,7 +317,7 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
             {
                 var error = Marshal.GetLastWin32Error();
                 TerminateProcess(processHandle, 1);
-                throw CreateStartupException("AssignProcessToJobObject", "Failed to assign the OpenCode server process to a Windows Job Object", description, error);
+                throw CreateStartupException("AssignProcessToJobObject", "Failed to assign the sidecar process to a Windows Job Object", description, error);
             }
 
             if (ResumeThread(threadHandle) == uint.MaxValue)
@@ -325,7 +325,7 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
                 var error = Marshal.GetLastWin32Error();
                 TerminateJobObject(jobHandle, 1);
                 TerminateProcess(processHandle, 1);
-                throw CreateStartupException("ResumeThread", "Failed to resume the contained OpenCode server process", description, error);
+                throw CreateStartupException("ResumeThread", "Failed to resume the contained sidecar process", description, error);
             }
 
             standardInput.DisposeLocalCopyOfClientHandle();
@@ -428,7 +428,7 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
                 var error = Marshal.GetLastPInvokeError();
                 throw CreateStartupException(
                     "CreateProcessW(interactive)",
-                    "Failed to create the verified interactive OpenCode process",
+                    "Failed to create the verified interactive client",
                     "the selected immutable sidecar",
                     error);
             }
@@ -444,7 +444,7 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
                 TerminateProcess(processHandle, 1);
                 throw CreateStartupException(
                     "ResumeThread(interactive)",
-                    "Failed to resume the verified interactive OpenCode process",
+                    "Failed to resume the verified interactive client",
                     "the selected immutable sidecar",
                     error);
             }
@@ -565,12 +565,12 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
     {
         if (startInfo.UseShellExecute)
         {
-            throw new InvalidOperationException("Managed OpenCode sidecar startup requires UseShellExecute=false for containment.");
+            throw new InvalidOperationException("Managed sidecar startup requires UseShellExecute=false for containment.");
         }
 
         if (!startInfo.RedirectStandardOutput || !startInfo.RedirectStandardError)
         {
-            throw new InvalidOperationException("Managed OpenCode sidecar startup requires redirected standard output and error for readiness parsing.");
+            throw new InvalidOperationException("Managed sidecar startup requires redirected standard output and error for readiness parsing.");
         }
 
         // This adapter implements stdin redirection itself and retains the write
@@ -604,7 +604,7 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
         var jobHandle = CreateJobObjectW(IntPtr.Zero, null);
         if (jobHandle.IsInvalid)
         {
-            throw CreateStartupException("CreateJobObjectW", "Failed to create a Windows Job Object for OpenCode sidecar containment", description);
+            throw CreateStartupException("CreateJobObjectW", "Failed to create a Windows Job Object for sidecar containment", description);
         }
 
         var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
@@ -621,7 +621,7 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
                 ref limits,
                 (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()))
         {
-            var exception = CreateStartupException("SetInformationJobObject", "Failed to configure kill-on-close for the OpenCode sidecar Windows Job Object", description);
+            var exception = CreateStartupException("SetInformationJobObject", "Failed to configure kill-on-close for the sidecar Windows Job Object", description);
             jobHandle.Dispose();
             throw exception;
         }
@@ -701,19 +701,19 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
     {
         if (string.IsNullOrWhiteSpace(startInfo.FileName))
         {
-            throw new InvalidOperationException("Managed OpenCode sidecar startup requires an executable path.");
+            throw new InvalidOperationException("Managed sidecar startup requires an executable path.");
         }
 
         if (!Path.IsPathFullyQualified(startInfo.FileName))
         {
             throw new InvalidOperationException(
-                "Windows managed OpenCode sidecar startup requires a fully qualified executable path; ambient PATH resolution is not supported for built-in sidecars.");
+                "Windows managed sidecar startup requires a fully qualified executable path; ambient PATH resolution is not supported for built-in sidecars.");
         }
 
         var executablePath = Path.GetFullPath(startInfo.FileName);
         if (!File.Exists(executablePath))
         {
-            throw new FileNotFoundException("Windows managed OpenCode sidecar executable was not found.", executablePath);
+            throw new FileNotFoundException("Windows managed sidecar executable was not found.", executablePath);
         }
 
         return executablePath;
@@ -873,7 +873,7 @@ internal sealed class WindowsJobContainedProcessHandle : ITurnInlayManagedSideca
         var native = new Win32Exception(error);
         var diagnostics = launchDiagnostics is null ? string.Empty : " " + launchDiagnostics.Format(error);
         return new InvalidOperationException(
-            $"OpenCode sidecar Windows containment startup failed at stage '{stage}' using {description}. {message}. Native error {error}: {native.Message}{diagnostics}",
+            $"Sidecar Windows containment startup failed at stage '{stage}' using {description}. {message}. Native error {error}: {native.Message}{diagnostics}",
             native);
     }
 

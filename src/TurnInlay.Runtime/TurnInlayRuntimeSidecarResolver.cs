@@ -68,7 +68,7 @@ internal static class TurnInlayRuntimeSidecarResolver
         if (!TryGetCurrentAsset(out var asset))
         {
             throw new PlatformNotSupportedException(
-                $"The custom TurnInlay sidecar metadata does not yet include an asset for current RID '{RuntimeInformation.RuntimeIdentifier}'. Known RIDs: {string.Join(", ", SupportedAssets.Select(item => item.RuntimeIdentifier))}.");
+                $"No custom sidecar asset is defined for the current RID '{RuntimeInformation.RuntimeIdentifier}'. Known RIDs: {string.Join(", ", SupportedAssets.Select(item => item.RuntimeIdentifier))}.");
         }
 
         if (TryResolveFromOverride(asset, out var overridePath))
@@ -85,7 +85,7 @@ internal static class TurnInlayRuntimeSidecarResolver
         // old official caches. Agents must use the repo-recorded fork sidecar
         // produced by the DebugHost ensure script or an explicitly supplied custom artifact.
         throw new InvalidOperationException(
-            $"No exact stamped TurnInlay dev sidecar was found. Run the DebugHost build to create the app-local fork sidecar, or set TURNINLAY_RUNTIME_ASSET_ROOT to an exact stamped '{CustomDevVersion}' artifact matching source commit '{ExpectedForkCommit}'.");
+            $"No development sidecar with the required stamp was found. Build DebugHost to create the app-local sidecar, or set TURNINLAY_RUNTIME_ASSET_ROOT to a stamped '{CustomDevVersion}' artifact matching source commit '{ExpectedForkCommit}'.");
     }
 
     internal static async Task<TurnInlayResolvedRuntimeSidecar> ResolveFromRootAsync(
@@ -104,13 +104,13 @@ internal static class TurnInlayRuntimeSidecarResolver
         if (!TryGetCurrentAsset(out var asset))
         {
             throw new PlatformNotSupportedException(
-                $"The custom TurnInlay sidecar metadata does not yet include an asset for current RID '{RuntimeInformation.RuntimeIdentifier}'. Known RIDs: {string.Join(", ", SupportedAssets.Select(item => item.RuntimeIdentifier))}.");
+                $"No custom sidecar asset is defined for the current RID '{RuntimeInformation.RuntimeIdentifier}'. Known RIDs: {string.Join(", ", SupportedAssets.Select(item => item.RuntimeIdentifier))}.");
         }
 
         if (!TryResolveFromRoot(root, asset, out var executablePath))
         {
             throw new InvalidOperationException(
-                $"No valid app-local custom TurnInlay sidecar was found under '{root}'. Interactive launchers never use ambient PATH opencode executables or official sidecars as fallbacks; run the repo/package staging route that writes runtimes/{asset.RuntimeIdentifier}/native/{asset.ExecutableName}.");
+                $"No valid app-local custom sidecar was found under '{root}'. Interactive launchers never use ambient PATH opencode executables or official sidecars as fallbacks; run the repo/package staging route that writes runtimes/{asset.RuntimeIdentifier}/native/{asset.ExecutableName}.");
         }
 
         return await ValidateResolvedSidecarAsync(
@@ -348,7 +348,7 @@ internal static class TurnInlayRuntimeSidecarResolver
         if (identityKind != TurnInlayRuntimeSidecarIdentityKind.Dev
             || !string.Equals(version.Trim(), CustomDevVersion, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("Only the exact stamped TurnInlay dev sidecar identity is accepted.");
+            throw new InvalidOperationException("The development sidecar must match the exact stamped identity.");
         }
 
         _ = ValidateProvenance(asset, executablePath, version, identityKind);

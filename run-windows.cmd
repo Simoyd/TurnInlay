@@ -1,4 +1,5 @@
 @echo off
+rem Keep CRLF: CMD can skip CALL and GOTO labels across 512-byte boundaries with LF.
 setlocal EnableExtensions DisableDelayedExpansion
 
 set "ARTIFACT_ROOT="
@@ -25,6 +26,11 @@ echo   Launcher text log: %LAUNCHER_TEXT_LOG%
 set "SIDECAR_TARGET_DIR=%ARTIFACT_ROOT%\bin\TurnInlay.ZellijSampleHost\debug"
 set "ZELLIJ_EXE=%SIDECAR_TARGET_DIR%\TurnInlay.ZellijSampleHost.exe"
 set "LAUNCHER_HELPER_EXE=%SIDECAR_TARGET_DIR%\TurnInlay.SidecarLauncher.exe"
+rem Provider setup needs only its own target, not the other sidecar or the desktop app.
+set "STAGE_WINDOWS=true"
+set "STAGE_WSL=true"
+if /i "%~1"=="--stage-windows" set "STAGE_WSL=false"
+if /i "%~1"=="--stage-wsl" set "STAGE_WINDOWS=false"
 set "DEFAULT_WORKSPACE=%USERPROFILE%"
 if not defined DEFAULT_WORKSPACE if defined HOMEDRIVE if defined HOMEPATH set "DEFAULT_WORKSPACE=%HOMEDRIVE%%HOMEPATH%"
 if not defined DEFAULT_WORKSPACE goto :workspace_resolution_failed
@@ -44,14 +50,14 @@ set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" goto :managed_wsl_distro_validation_failed
 
 >> "%LAUNCHER_TEXT_LOG%" echo START stage=samplehost-build
-echo Building Zellij SampleHost with OpenCode dev sidecar and managed WSL package asset...
+echo Building Zellij SampleHost: Windows development sidecar=%STAGE_WINDOWS%, managed WSL package asset=%STAGE_WSL%...
 call :run_samplehost_build
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" goto :samplehost_build_failed
 >> "%LAUNCHER_TEXT_LOG%" echo PASSED stage=samplehost-build
 
 >> "%LAUNCHER_TEXT_LOG%" echo START stage=launcher-publish
-echo Publishing OpenCode launcher helper into source-dev artifact directory...
+echo Publishing the sidecar launcher into the source-dev artifact directory...
 call :run_launcher_publish
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" goto :launcher_publish_failed
@@ -70,6 +76,9 @@ if not "%EXIT_CODE%"=="0" goto :finish
 call :require_launcher_file "TurnInlay.SidecarLauncher.runtimeconfig.json"
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" goto :finish
+
+if "%STAGE_WINDOWS%"=="false" goto :finish
+if "%STAGE_WSL%"=="false" goto :finish
 
 >> "%LAUNCHER_TEXT_LOG%" echo START stage=samplehost-launch
 if "%~1"=="" goto :launch_default_workspace
@@ -115,7 +124,7 @@ exit /b %EXIT_CODE%
 :repo_root_validation_failed
 set "EXIT_CODE=1"
 >> "%LAUNCHER_TEXT_LOG%" echo FAILED stage=repo-root-validation exitCode=%EXIT_CODE%
-echo Launcher did not enter the TurnInlay repo root: %REPO_ROOT% 1>&2
+echo Launcher did not enter the repository root: %REPO_ROOT% 1>&2
 call :print_launcher_diagnostics
 goto :finish
 
@@ -133,7 +142,7 @@ goto :finish
 
 :launcher_publish_failed
 >> "%LAUNCHER_TEXT_LOG%" echo FAILED stage=launcher-publish exitCode=%EXIT_CODE%
-echo OpenCode launcher helper publish failed with exit code %EXIT_CODE%. 1>&2
+echo Sidecar launcher publish failed with exit code %EXIT_CODE%. 1>&2
 call :print_launcher_diagnostics
 if defined SENSITIVE_DIAGNOSTICS call :print_build_sensitive_diagnostics
 if defined SENSITIVE_DIAGNOSTICS call :print_publish_sensitive_diagnostics
@@ -181,11 +190,11 @@ exit /b %ERRORLEVEL%
 
 :run_samplehost_build
 if defined SENSITIVE_DIAGNOSTICS goto :run_samplehost_build_sensitive
-dotnet build "samples\TurnInlay.ZellijSampleHost\TurnInlay.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:TurnInlayEnsureDevSidecar=true -p:TurnInlayPackageManagedWslSidecar=true --tl:off
+dotnet build "samples\TurnInlay.ZellijSampleHost\TurnInlay.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:TurnInlayEnsureDevSidecar=%STAGE_WINDOWS% -p:TurnInlayPackageManagedWslSidecar=%STAGE_WSL% --tl:off
 exit /b %ERRORLEVEL%
 
 :run_samplehost_build_sensitive
-dotnet build "samples\TurnInlay.ZellijSampleHost\TurnInlay.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:TurnInlayEnsureDevSidecar=true -p:TurnInlayPackageManagedWslSidecar=true --tl:off "-flp:LogFile=%BUILD_TEXT_LOG%;Verbosity=detailed" "-bl:LogFile=%BUILD_BIN_LOG%;ProjectImports=None"
+dotnet build "samples\TurnInlay.ZellijSampleHost\TurnInlay.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:TurnInlayEnsureDevSidecar=%STAGE_WINDOWS% -p:TurnInlayPackageManagedWslSidecar=%STAGE_WSL% --tl:off "-flp:LogFile=%BUILD_TEXT_LOG%;Verbosity=detailed" "-bl:LogFile=%BUILD_BIN_LOG%;ProjectImports=None"
 exit /b %ERRORLEVEL%
 
 :run_launcher_publish
@@ -200,7 +209,7 @@ exit /b %ERRORLEVEL%
 :require_launcher_file
 if exist "%SIDECAR_TARGET_DIR%\%~1" exit /b 0
 >> "%LAUNCHER_TEXT_LOG%" echo FAILED stage=launcher-helper-validation exitCode=1
-echo OpenCode launcher helper publish did not stage required file: %SIDECAR_TARGET_DIR%\%~1 1>&2
+echo Sidecar launcher publish did not stage required file: %SIDECAR_TARGET_DIR%\%~1 1>&2
 call :print_launcher_diagnostics
 if defined SENSITIVE_DIAGNOSTICS call :print_build_sensitive_diagnostics
 if defined SENSITIVE_DIAGNOSTICS call :print_publish_sensitive_diagnostics

@@ -30,12 +30,12 @@ internal static class Program
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("[OpenCode launcher] Connection scope ended before acquisition completed.");
+            Console.Error.WriteLine("[Sidecar launcher] Connection scope ended before acquisition completed.");
             return 1;
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"[OpenCode launcher] {exception.Message}");
+            Console.Error.WriteLine($"[Sidecar launcher] {exception.Message}");
             return 1;
         }
     }
@@ -119,7 +119,7 @@ internal static class Program
         var wslExe = ResolveWslExe();
         var wslWorkingDirectory = TurnInlayRuntimeSidecarResolver.ResolveWslHostWorkingDirectory(wslExe);
         Console.Error.WriteLine(
-            $"[OpenCode launcher] verified WSL launch context: target={target}; root={root}; stateLabel={stateLabel}; resolvedDistro={resolved.Distro}; wslExe={wslExe}; wslWorkingDirectory={wslWorkingDirectory}; openCodeArgCount={openCodeArgs.Count}.");
+            $"[Sidecar launcher] verified WSL launch context: target={target}; root={root}; stateLabel={stateLabel}; resolvedDistro={resolved.Distro}; wslExe={wslExe}; wslWorkingDirectory={wslWorkingDirectory}; openCodeArgCount={openCodeArgs.Count}.");
 
         var startInfo = new ProcessStartInfo
         {
@@ -151,7 +151,7 @@ internal static class Program
         }
 
         using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException($"Failed to start wsl.exe for verified managed WSL OpenCode launch. target={target} root={root} stateLabel={stateLabel} resolvedDistro={resolved.Distro} wslExe={wslExe}.");
+            ?? throw new InvalidOperationException($"Failed to start wsl.exe for the verified client. target={target} root={root} stateLabel={stateLabel} resolvedDistro={resolved.Distro} wslExe={wslExe}.");
         await process.WaitForExitAsync().ConfigureAwait(false);
         return process.ExitCode;
     }
@@ -218,7 +218,7 @@ internal static class Program
         if (!TurnInlayManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(resolvedDistro))
         {
             throw new InvalidOperationException(
-                "Refusing final managed WSL OpenCode launch because the resolved distro is outside the exact managed Ubuntu grammar.");
+                "Refusing to launch the managed WSL client because the resolved distro is outside the exact managed Ubuntu grammar.");
         }
     }
 
@@ -272,7 +272,7 @@ internal static class Program
     {
         if (!OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("Final managed WSL OpenCode launch is available only from a Windows host process.");
+            throw new PlatformNotSupportedException("Managed WSL launch requires a Windows host process.");
         }
 
         var windowsRoot = Environment.GetEnvironmentVariable("SystemRoot");
@@ -311,19 +311,19 @@ state_label=$3
 endpoint=$4
 shift 4
 fail() { printf '%s\n' "$1" >&2; exit 1; }
-case "$sidecar" in /*) ;; *) fail 'TurnInlay WSL launcher requires an absolute Linux OpenCode path.' ;; esac
-case "$expected_facts" in ''|*[!A-Za-z0-9_-]*) fail 'TurnInlay WSL launcher expected provenance facts are invalid.' ;; esac
-case "$state_label" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'TurnInlay WSL launcher state label is invalid.' ;; esac
-command -v realpath >/dev/null 2>&1 || fail 'TurnInlay WSL launcher requires realpath.'
-command -v stat >/dev/null 2>&1 || fail 'TurnInlay WSL launcher requires stat.'
+case "$sidecar" in /*) ;; *) fail 'WSL launcher requires an absolute Linux sidecar path.' ;; esac
+case "$expected_facts" in ''|*[!A-Za-z0-9_-]*) fail 'WSL launcher expected provenance facts are invalid.' ;; esac
+case "$state_label" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'WSL launcher state label is invalid.' ;; esac
+command -v realpath >/dev/null 2>&1 || fail 'WSL launcher requires realpath.'
+command -v stat >/dev/null 2>&1 || fail 'WSL launcher requires stat.'
 clear_unsupported_opencode_environment() { unset TURNINLAY_NATIVE_API_ACCESS TURNINLAY_NATIVE_API_MODE TURNINLAY_NATIVE_SOURCE TURNINLAY_NATIVE_SHA256 TURNINLAY_NATIVE_RID OPENCODE_AUTH_CONTENT OPENCODE_AUTO_SHARE TURNINLAY_BUN_PATH TURNINLAY_DISABLE_WORKSPACE_ROUTING TURNINLAY_ENABLE_DEV_SOURCE_LAUNCH TURNINLAY_ENVIRONMENT_ROOT TURNINLAY_MANAGED_WSL_ENVIRONMENT_ROOT TURNINLAY_MANAGED_WSL_PARENT_GRACE_MS TURNINLAY_MANAGED_WSL_STATE_ENVIRONMENT_LABEL TURNINLAY_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH TURNINLAY_MANAGED_WSL_STATE_LAYOUT_VERSION TURNINLAY_RUNTIME_ASSET_ROOT TURNINLAY_UPSTREAM_ROOT TURNINLAY_WSL_LINUX_SIDECAR_PATH TURNINLAY_WSL_PACKAGE_ASSET_ROOT OPENCODE_CLIENT OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CLI_CONFIG_CONTENT OPENCODE_FLAGS OPENCODE_CONFIG_DIR OPENCODE_DB OPENCODE_DISABLE_CHANNEL_DB OPENCODE_EXPERIMENTAL OPENCODE_PERMISSION OPENCODE_PLUGIN_META_FILE OPENCODE_PURE OPENCODE_PASSWORD OPENCODE_SERVER_PASSWORD OPENCODE_SERVER_USERNAME OPENCODE_TUI_CONFIG OPENCODE_WORKSPACE_ID; }
-verify_native_state_path() { state_path=$1; state_description=$2; [ -d "$state_path" ] || fail "TurnInlay WSL launcher requires $state_description to name an existing native Linux directory."; resolved_state_path=$(realpath "$state_path" 2>/dev/null) || fail "TurnInlay WSL launcher could not resolve $state_description."; [ -n "$resolved_state_path" ] || fail "TurnInlay WSL launcher could not resolve $state_description."; case "$resolved_state_path" in /mnt|/mnt/*) fail "TurnInlay WSL launcher refuses mutable state under /mnt or DrvFs. Path: $state_description." ;; esac; state_path_fs=$(stat -f -c %T "$resolved_state_path" 2>/dev/null) || fail "TurnInlay WSL launcher could not inspect $state_description filesystem."; [ -n "$state_path_fs" ] || fail "TurnInlay WSL launcher could not inspect $state_description filesystem."; case "$state_path_fs" in drvfs|9p) fail "TurnInlay WSL launcher refuses mutable state on DrvFs/9p filesystems. Path: $state_description." ;; esac; }
-verify_existing_state_ancestors() { target_path=$1; current_path=$target_path; while [ ! -e "$current_path" ]; do parent_path=${current_path%/*}; [ -n "$parent_path" ] && [ "$parent_path" != "$current_path" ] || fail 'TurnInlay WSL launcher could not find an existing native state root ancestor.'; current_path=$parent_path; done; verify_native_state_path "$current_path" 'native state root ancestor'; }
+verify_native_state_path() { state_path=$1; state_description=$2; [ -d "$state_path" ] || fail "WSL launcher requires $state_description to name an existing native Linux directory."; resolved_state_path=$(realpath "$state_path" 2>/dev/null) || fail "WSL launcher could not resolve $state_description."; [ -n "$resolved_state_path" ] || fail "WSL launcher could not resolve $state_description."; case "$resolved_state_path" in /mnt|/mnt/*) fail "WSL launcher refuses mutable state under /mnt or DrvFs. Path: $state_description." ;; esac; state_path_fs=$(stat -f -c %T "$resolved_state_path" 2>/dev/null) || fail "WSL launcher could not inspect $state_description filesystem."; [ -n "$state_path_fs" ] || fail "WSL launcher could not inspect $state_description filesystem."; case "$state_path_fs" in drvfs|9p) fail "WSL launcher refuses mutable state on DrvFs/9p filesystems. Path: $state_description." ;; esac; }
+verify_existing_state_ancestors() { target_path=$1; current_path=$target_path; while [ ! -e "$current_path" ]; do parent_path=${current_path%/*}; [ -n "$parent_path" ] && [ "$parent_path" != "$current_path" ] || fail 'WSL launcher could not find an existing native state root ancestor.'; current_path=$parent_path; done; verify_native_state_path "$current_path" 'native state root ancestor'; }
 owned_password=${OPENCODE_PASSWORD:?Owned server password is required.}
 clear_unsupported_opencode_environment
 native_home=${HOME:-}
-[ -n "$native_home" ] || fail 'TurnInlay WSL launcher requires HOME to resolve native Linux state storage.'
-case "$native_home" in /*) ;; *) fail 'TurnInlay WSL launcher requires HOME to be an absolute native Linux path.' ;; esac
+[ -n "$native_home" ] || fail 'WSL launcher requires HOME to resolve native Linux state storage.'
+case "$native_home" in /*) ;; *) fail 'WSL launcher requires HOME to be an absolute native Linux path.' ;; esac
 verify_native_state_path "$native_home" 'HOME'
 sidecar_environment_root=$native_home/.local/state/turninlay/$state_label/sidecar-state
 sidecar_config_root=$sidecar_environment_root/config
@@ -333,14 +333,14 @@ sidecar_state_root=$sidecar_environment_root/state
 sidecar_locks_root=$sidecar_environment_root/locks
 verify_existing_state_ancestors "$sidecar_environment_root"
 mkdir -p "$sidecar_config_root" "$sidecar_data_root" "$sidecar_cache_root" "$sidecar_state_root" "$sidecar_locks_root"
-verify_native_state_path "$sidecar_environment_root" 'TurnInlay WSL sidecar state root'
-verify_native_state_path "$sidecar_config_root" 'TurnInlay WSL sidecar config root'
-verify_native_state_path "$sidecar_data_root" 'TurnInlay WSL sidecar data root'
-verify_native_state_path "$sidecar_cache_root" 'TurnInlay WSL sidecar cache root'
-verify_native_state_path "$sidecar_state_root" 'TurnInlay WSL sidecar state child root'
-verify_native_state_path "$sidecar_locks_root" 'TurnInlay WSL sidecar locks root'
+verify_native_state_path "$sidecar_environment_root" 'WSL sidecar state root'
+verify_native_state_path "$sidecar_config_root" 'WSL sidecar config root'
+verify_native_state_path "$sidecar_data_root" 'WSL sidecar data root'
+verify_native_state_path "$sidecar_cache_root" 'WSL sidecar cache root'
+verify_native_state_path "$sidecar_state_root" 'WSL sidecar state child root'
+verify_native_state_path "$sidecar_locks_root" 'WSL sidecar locks root'
 chmod 700 "$sidecar_environment_root" "$sidecar_config_root" "$sidecar_data_root" "$sidecar_cache_root" "$sidecar_state_root" "$sidecar_locks_root" 2>/dev/null || true
-cd "$native_home" || fail 'TurnInlay WSL launcher could not enter native HOME.'
+cd "$native_home" || fail 'WSL launcher could not enter native HOME.'
 export TURNINLAY_ENVIRONMENT_ROOT="$sidecar_environment_root"
 export OPENCODE_PASSWORD="$owned_password"
 unset owned_password
@@ -352,7 +352,7 @@ exec /usr/bin/python3 -I -S -c "$verifier" "$expected_facts" "$sidecar" --server
 
     private static int FailUsage(string message)
     {
-        Console.Error.WriteLine($"[OpenCode launcher] {message}");
+        Console.Error.WriteLine($"[Sidecar launcher] {message}");
         PrintUsage();
         return 2;
     }

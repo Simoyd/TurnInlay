@@ -81,7 +81,7 @@ public sealed class DebugHostTests
             Assert.Equal(14, controlHost.ColumnSpacing);
             Assert.Equal(0, Grid.GetColumn(control));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border => ReferenceEquals(border.Child, control));
-            Assert.Equal("Embedded TurnInlay control", AutomationProperties.GetName(control));
+            Assert.Equal("Session view", AutomationProperties.GetName(control));
 
             var workspaceBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "WorkspacePathBox");
             var targetSelector = window.GetVisualDescendants().OfType<ComboBox>().Single(comboBox => comboBox.Name == "TargetSelector");
@@ -106,10 +106,10 @@ public sealed class DebugHostTests
             Assert.Equal("Temporarily detach and reattach the existing AgentSessionView to measure remount cost. Use after appending visible context or growing a transcript.", ToolTip.GetTip(remountProbeButton));
 
             var startupCopy = window.GetVisualDescendants().OfType<TextBlock>().Select(textBlock => textBlock.Text ?? string.Empty).ToArray();
-            Assert.Contains(startupCopy, text => text.Contains("app-owned OpenCode sidecar cache", StringComparison.Ordinal));
+            Assert.Contains(startupCopy, text => text.Contains("installs the sidecar", StringComparison.Ordinal));
             Assert.Contains(startupCopy, text => text.Contains("does not use sudo", StringComparison.Ordinal));
             Assert.Contains(startupCopy, text => text.Contains("Provider configuration remains inside the target environment", StringComparison.Ordinal));
-            Assert.Contains(startupCopy, text => text.Contains("remove the app-owned TurnInlay cache directory", StringComparison.Ordinal));
+            Assert.Contains(startupCopy, text => text.Contains("remove only turninlay/sidecars", StringComparison.Ordinal));
 
             var debugLog = window.GetVisualDescendants().OfType<ListBox>().Single(listBox => listBox.Name == "DebugLogList");
             Assert.Equal("Debug log entries", AutomationProperties.GetName(debugLog));
@@ -1303,7 +1303,7 @@ public sealed class DebugHostTests
             AppendVisibleContextAsyncCallCount++;
             if (_throwUnsupportedOnAppend)
             {
-                throw new NotSupportedException("The active OpenCode runtime does not expose visible context history append.");
+                throw new NotSupportedException("The active runtime does not expose visible context history append.");
             }
 
             if (_throwInvalidNoActiveOnAppend)

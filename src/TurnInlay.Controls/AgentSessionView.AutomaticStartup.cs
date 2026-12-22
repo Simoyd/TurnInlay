@@ -41,7 +41,7 @@ public partial class AgentSessionView
     {
         if (string.IsNullOrWhiteSpace(workspacePath))
         {
-            throw new InvalidOperationException("Workspace path is required before starting TurnInlay.");
+            throw new InvalidOperationException("Choose a workspace before starting.");
         }
 
         var normalized = Path.GetFullPath(workspacePath.Trim());
@@ -70,7 +70,7 @@ public partial class AgentSessionView
     {
         if (string.IsNullOrWhiteSpace(configuration.WorkspacePath))
         {
-            throw new InvalidOperationException("Workspace path is required before starting TurnInlay.");
+            throw new InvalidOperationException("Choose a workspace before starting.");
         }
 
         if (configuration.ServerEndpoint is not null)
@@ -223,7 +223,7 @@ public partial class AgentSessionView
                 SetAndRaise(WorkspacePathProperty, ref _workspacePath, normalizedWorkspacePath);
             }
 
-            _viewModel.SetControlStatus("Starting TurnInlay", null);
+            _viewModel.SetControlStatus("Starting…", null);
             _viewModel.SetStartupInProgress(true);
             ApplyPropertyState();
         }

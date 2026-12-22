@@ -1026,7 +1026,7 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource AgentSessionViewComposerCardColumnGap}">
                   <StackPanel Spacing="{DynamicResource AgentSessionViewDiagnosticsIndicatorGap}">
                     <TextBlock Classes="turnInlayChrome" FontSize="14" FontWeight="SemiBold" Text="Publish share link?" />
-                    <TextBlock Foreground="{DynamicResource AgentSessionViewTextMutedBrush}" Text="This asks the OpenCode runtime to publish the current session and then copies the returned link. The control will not open the link." TextWrapping="Wrap" />
+                    <TextBlock Foreground="{DynamicResource AgentSessionViewTextMutedBrush}" Text="This asks the runtime to publish the current session and copies the returned link without opening it." TextWrapping="Wrap" />
                   </StackPanel>
                   <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Classes="turnInlayChrome ghost" Margin="{DynamicResource AgentSessionViewInlineActionMargin}" Click="OnShareCancelClick" Content="Cancel" IsVisible="{Binding ShowShareConfirmation}" automation:AutomationProperties.Name="Cancel share" />
@@ -1290,7 +1290,7 @@
       <Grid x:Name="StartupOverlay"
             Focusable="True"
             IsHitTestVisible="True"
-            automation:AutomationProperties.Name="TurnInlay startup overlay">
+            automation:AutomationProperties.Name="Startup overlay">
         <Grid.Transitions>
           <Transitions>
             <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
@@ -1329,8 +1329,8 @@
                   BorderThickness="0"
                   CornerRadius="26"
                   Click="OnStartupOverlayButtonClick"
-                  automation:AutomationProperties.Name="Start TurnInlay session"
-                  automation:AutomationProperties.HelpText="Starts the built-in TurnInlay session.">
+                  automation:AutomationProperties.Name="Start session"
+                  automation:AutomationProperties.HelpText="Requests session startup.">
           <StackPanel HorizontalAlignment="Center" Spacing="14">
             <Border Width="86"
                     Height="86"
@@ -1350,7 +1350,7 @@
                       StrokeThickness="2.5"
                       Data="M12,2 L12,9 M7.8,4.6 A7,7 0 1 0 16.2,4.6"
                       IsVisible="{Binding ShowStartupPowerIcon}"
-                      automation:AutomationProperties.Name="TurnInlay off power icon" />
+                      automation:AutomationProperties.Name="Power icon" />
                 <Grid x:Name="StartupSpinner"
                       Classes="turnInlayChrome startupSpinner"
                       Width="54"
@@ -1359,7 +1359,7 @@
                       VerticalAlignment="Center"
                       IsVisible="{Binding ShowStartupProgress}"
                       RenderTransformOrigin="50%,50%"
-                      automation:AutomationProperties.Name="TurnInlay startup spinner">
+                      automation:AutomationProperties.Name="Startup spinner">
                   <Grid.RenderTransform>
                     <RotateTransform Angle="0" />
                   </Grid.RenderTransform>

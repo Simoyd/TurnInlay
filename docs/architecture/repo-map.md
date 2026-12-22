@@ -18,13 +18,13 @@ This map describes path roles and test intent. It does not claim that a componen
 | `SECURITY.md` | Security-unaudited posture and GitHub Private Vulnerability Reporting route |
 | `SUPPORT.md` | Best-effort/no-SLA support posture |
 | `Directory.Build.props` | Shared .NET build properties for repo projects |
-| `.gitattributes` | WSL-first LF line-ending and binary-file policy; add CRLF exceptions only after a concrete Windows tool requirement is proven |
+| `.gitattributes` | LF normalization and binary-file policy; [CRLF checkout for the two CMD launchers with labels](../playbooks/agent-workflow-scripts.md#line-endings) |
 | `.gitignore` | Ignored build, tooling, credential and local artifact paths |
 | `scripts/privacy-guard.py` | Offline parent Git hooks and outgoing-history gate; [installation and checks](../playbooks/agent-workflow-scripts.md#parent-privacy-checks) |
 | `.gitmodules` | Records the `upstream/opencode` submodule path and remote |
 | `run-windows.cmd` | Windows launcher for the Zellij sample host from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
 | `debug-windows.cmd` | Windows launcher for DebugHost with diagnostics enabled from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
-| `turninlay-dev-windows.cmd` / `turninlay-dev-wsl.cmd` | Manual/operator source-dev OpenCode provider-setup launchers; side-effecting interactive TUI/CLI routes that direct-exec repo-selected custom artifacts only |
+| `sidecar-dev-windows.cmd` / `sidecar-dev-wsl.cmd` | Manual provider setup in the source-dev profile; stages missing files for the selected target, then opens the verified sidecar client |
 | `run.bat` / `debug.bat` | Older simple local pass-through launchers |
 | `.github/copilot-instructions.md` | Thin pointer back to `AGENTS.md` |
 | `docs/architecture/` | Current truth, product boundary, repo wayfinding, and explanatory architecture notes |
@@ -85,6 +85,6 @@ Rejected/not-present paths: `samples/TurnInlay.SampleHost`, `samples/TurnInlay.S
 | Durable policy | `docs/decisions/` | Dated plans only |
 | Repeatable procedure | `docs/playbooks/` | Long examples in `AGENTS.md` |
 | Repo-local C# semantic tooling for task worktrees | `tools/TurnInlay.LspBroker` plus `docs/playbooks/csharp-lsp-broker.md` | `src/`, samples, global/user install paths, or raw one-off JSON-RPC scripts |
-| Manual OpenCode provider-setup launchers | Top-level `turninlay-dev-*.cmd`, package-copied launcher scripts under `scripts/`, and narrow non-product helper under `tools/` | Reusable control/provider UI, public control APIs, or sample orchestration layers |
+| Manual provider setup | Top-level `sidecar-dev-*.cmd`, `scripts/package-launchers/sidecar-package-*.cmd`, `scripts/open-sidecar-*.ps1` and `tools/TurnInlay.SidecarLauncher` | Reusable control/provider UI, public control APIs, or sample orchestration layers |
 | Current implementation truth | `docs/architecture/current-state.md` | `AGENTS.md` chronology |
 | Historical execution record | `plans/` | Current authority docs |

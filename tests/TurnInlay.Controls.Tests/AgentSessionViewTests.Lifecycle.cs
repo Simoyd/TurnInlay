@@ -1130,8 +1130,11 @@ public sealed partial class AgentSessionViewTests
             Assert.NotNull(startupButton);
             Assert.True(startupButton!.IsEnabled);
             Assert.True(startupButton.Focusable);
-            Assert.Equal("Start TurnInlay session", AutomationProperties.GetName(startupButton));
-            Assert.Equal("Starts the built-in TurnInlay session.", AutomationProperties.GetHelpText(startupButton));
+            Assert.Equal("Startup overlay", AutomationProperties.GetName(overlay!));
+            Assert.Equal("Power icon", AutomationProperties.GetName(control.FindControl<ShapePath>("StartupPowerIcon")!));
+            Assert.Equal("Not started", control.FindControl<TextBlock>("StartupOverlayTitleTextBlock")!.Text);
+            Assert.Equal("Start session", AutomationProperties.GetName(startupButton));
+            Assert.Equal("Requests session startup.", AutomationProperties.GetHelpText(startupButton));
             await WaitUntilAsync(() => startupButton.IsFocused, TimeSpan.FromSeconds(2));
 
             startupButton.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
@@ -1202,13 +1205,13 @@ public sealed partial class AgentSessionViewTests
             Assert.True(spinner!.IsVisible);
             Assert.IsNotType<ProgressBar>(spinner);
             Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
-            Assert.Equal("Starting TurnInlay", title!.Text);
+            Assert.Equal("Starting…", title!.Text);
 
             started.SetResult(fakeSession);
             await startTask;
             Assert.False(powerIcon!.IsVisible);
             Assert.True(spinner!.IsVisible);
-            Assert.Equal("Starting TurnInlay", title!.Text);
+            Assert.Equal("Starting…", title!.Text);
             await WaitUntilAsync(() => overlay.Opacity == 0 && !overlay.IsHitTestVisible, TimeSpan.FromSeconds(2));
             Assert.True(chromeRoot.IsEnabled);
             Assert.True(chromeRoot.IsHitTestVisible);
@@ -1544,7 +1547,7 @@ public sealed partial class AgentSessionViewTests
             Assert.NotNull(spinner);
             Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
             Assert.IsNotType<ProgressBar>(spinner!);
-            Assert.Equal("TurnInlay startup spinner", AutomationProperties.GetName(spinner));
+            Assert.Equal("Startup spinner", AutomationProperties.GetName(spinner));
             Assert.IsType<RotateTransform>(spinner.RenderTransform);
             Assert.Contains("startupSpinner", spinner.Classes);
             Assert.NotNull(track);

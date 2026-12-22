@@ -1100,7 +1100,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         }
 
         Assert.Equal(string.Empty, output.ToString());
-        Assert.Contains("[OpenCode dev sidecar]", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("[Dev sidecar]", error.ToString(), StringComparison.Ordinal);
         Assert.Contains("stage=sidecar-ensure", error.ToString(), StringComparison.Ordinal);
         Assert.Contains("category=tool-failure", error.ToString(), StringComparison.Ordinal);
     }
@@ -1860,12 +1860,24 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("$(TargetDir).", project, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("run-windows.cmd")]
+    [InlineData("debug-windows.cmd")]
+    public void BatchLabelLookupRequiresCrLfInTheCheckout(string fileName)
+    {
+        // CMD can miss a CALL/GOTO label across a 512-byte scan boundary without CRLF.
+        var script = File.ReadAllText(Path.Combine(ResolveRepoRoot(), fileName));
+        Assert.True(script == script.ReplaceLineEndings("\r\n"), $"{fileName} must be checked out with CRLF.");
+    }
+
     [Fact]
     public void WindowsLaunchersExplicitlyRequestManagedWslPackageAsset()
     {
-        var runScript = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "run-windows.cmd"));
-        Assert.Contains("TurnInlayPackageManagedWslSidecar=true", runScript, StringComparison.Ordinal);
-        Assert.Contains("TurnInlayEnsureDevSidecar=true", runScript, StringComparison.Ordinal);
+        var runScript = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "run-windows.cmd")).ReplaceLineEndings("\n");
+        Assert.Contains("set \"STAGE_WSL=true\"", runScript, StringComparison.Ordinal);
+        Assert.Contains("set \"STAGE_WINDOWS=true\"", runScript, StringComparison.Ordinal);
+        Assert.Equal(2, CountOccurrences(runScript, "-p:TurnInlayPackageManagedWslSidecar=%STAGE_WSL%"));
+        Assert.Equal(2, CountOccurrences(runScript, "-p:TurnInlayEnsureDevSidecar=%STAGE_WINDOWS%"));
         Assert.Contains("dotnet build", runScript, StringComparison.Ordinal);
         Assert.Contains("dotnet publish \"tools\\TurnInlay.SidecarLauncher\\TurnInlay.SidecarLauncher.csproj\"", runScript, StringComparison.Ordinal);
         Assert.Contains("--artifacts-path \"%ARTIFACT_ROOT%\"", runScript, StringComparison.Ordinal);
@@ -1931,7 +1943,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("-r win-x64", runScript, StringComparison.Ordinal);
         Assert.Contains("--self-contained false", runScript, StringComparison.Ordinal);
         Assert.Contains("-o \"%SIDECAR_TARGET_DIR%\"", runScript, StringComparison.Ordinal);
-        Assert.Contains("OpenCode launcher helper publish failed", runScript, StringComparison.Ordinal);
+        Assert.Contains("Sidecar launcher publish failed", runScript, StringComparison.Ordinal);
         Assert.Contains("TurnInlay.SidecarLauncher.exe", runScript, StringComparison.Ordinal);
         Assert.Contains("TurnInlay.SidecarLauncher.dll", runScript, StringComparison.Ordinal);
         Assert.Contains("TurnInlay.SidecarLauncher.deps.json", runScript, StringComparison.Ordinal);
@@ -1948,13 +1960,12 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("powershell -NoProfile", runScript, StringComparison.Ordinal);
         Assert.Contains("managed WSL package asset", runScript, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("--include-managed-wsl-package", runScript, StringComparison.Ordinal);
-        Assert.DoesNotContain("TurnInlayEnsureDevSidecar=false", runScript, StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet run --project \"samples\\TurnInlay.ZellijSampleHost", runScript, StringComparison.Ordinal);
         Assert.DoesNotContain("tools\\TurnInlay.SidecarLauncher\\bin", runScript, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("tools\\TurnInlay.SidecarLauncher\\obj", runScript, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(" -- %*", runScript, StringComparison.Ordinal);
 
-        var debugScript = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "debug-windows.cmd"));
+        var debugScript = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "debug-windows.cmd")).ReplaceLineEndings("\n");
         Assert.Contains("TurnInlayPackageManagedWslSidecar=true", debugScript, StringComparison.Ordinal);
         Assert.Contains("--include-managed-wsl-package", debugScript, StringComparison.Ordinal);
         Assert.Contains("resolve-windows-dev-artifact-root.ps1", debugScript, StringComparison.Ordinal);
@@ -1989,15 +2000,44 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public void SourceDevLaunchersStageMissingTargetWithoutStartingSampleHost()
+    {
+        var repo = ResolveRepoRoot();
+        var dev = File.ReadAllText(Path.Combine(repo, "scripts", "open-sidecar-dev.ps1"));
+        var run = File.ReadAllText(Path.Combine(repo, "run-windows.cmd"));
+
+        // The mapped script directory is not the checkout identity. Only the target goes to staging.
+        const string stage = "& (Join-Path $RepoSourceRoot \"run-windows.cmd\") \"--stage-$Target\"";
+        AssertScriptOrder(dev, "if ($OpenCodeArgs.Count -gt 0 -and -not $Cli)", stage);
+        AssertScriptOrder(dev, "if ($missing)", stage);
+        AssertScriptOrder(dev, stage, "$profilePaths = Initialize-WindowsProfilePaths");
+        AssertScriptOrder(dev, stage, "& $launcherHelper @launchArgs");
+        var afterStage = dev[dev.IndexOf(stage, StringComparison.Ordinal)..];
+        AssertScriptOrder(afterStage, "exit $LASTEXITCODE", "Get-MissingDevArtifact");
+        AssertScriptOrder(afterStage, "Get-MissingDevArtifact", "$launcherHelper =");
+        Assert.Contains("runtimes/win-x64/native/opencode.exe", dev, StringComparison.Ordinal);
+        Assert.Contains("runtimes/linux-x64/native/opencode-linux-x64-baseline.tar.gz", dev, StringComparison.Ordinal);
+
+        Assert.Contains("if /i \"%~1\"==\"--stage-windows\" set \"STAGE_WSL=false\"", run, StringComparison.Ordinal);
+        Assert.Contains("if /i \"%~1\"==\"--stage-wsl\" set \"STAGE_WINDOWS=false\"", run, StringComparison.Ordinal);
+        foreach (var flag in new[] { "STAGE_WINDOWS", "STAGE_WSL" })
+        {
+            var stop = $"if \"%{flag}%\"==\"false\" goto :finish";
+            AssertScriptOrder(run, "call :require_launcher_file \"TurnInlay.SidecarLauncher.runtimeconfig.json\"", stop);
+            AssertScriptOrder(run, stop, "START stage=samplehost-launch");
+        }
+    }
+
+    [Fact]
     public void WindowsDevArtifactRootsAreCheckoutScopedAndSharedByConsumers()
     {
         var repoRoot = ResolveRepoRoot();
         var resolver = File.ReadAllText(Path.Combine(repoRoot, "scripts", "resolve-windows-dev-artifact-root.ps1"));
         var runScript = File.ReadAllText(Path.Combine(repoRoot, "run-windows.cmd"));
         var debugScript = File.ReadAllText(Path.Combine(repoRoot, "debug-windows.cmd"));
-        var devWindows = File.ReadAllText(Path.Combine(repoRoot, "turninlay-dev-windows.cmd"));
-        var devWsl = File.ReadAllText(Path.Combine(repoRoot, "turninlay-dev-wsl.cmd"));
-        var devScript = File.ReadAllText(Path.Combine(repoRoot, "scripts", "open-turninlay-dev.ps1"));
+        var devWindows = File.ReadAllText(Path.Combine(repoRoot, "sidecar-dev-windows.cmd"));
+        var devWsl = File.ReadAllText(Path.Combine(repoRoot, "sidecar-dev-wsl.cmd"));
+        var devScript = File.ReadAllText(Path.Combine(repoRoot, "scripts", "open-sidecar-dev.ps1"));
 
         Assert.Contains("[System.Security.Cryptography.SHA256]::Create()", resolver, StringComparison.Ordinal);
         Assert.Contains("ConvertTo-CheckoutIdentity", resolver, StringComparison.Ordinal);
@@ -2140,13 +2180,18 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     public void InteractiveSidecarLaunchersUseDirectExecAndProfileIsolation()
     {
         var repoRoot = ResolveRepoRoot();
-        var devWindows = File.ReadAllText(Path.Combine(repoRoot, "turninlay-dev-windows.cmd"));
-        var devWsl = File.ReadAllText(Path.Combine(repoRoot, "turninlay-dev-wsl.cmd"));
-        var devScript = File.ReadAllText(Path.Combine(repoRoot, "scripts", "open-turninlay-dev.ps1"));
-        var packageWindows = File.ReadAllText(Path.Combine(repoRoot, "scripts", "package-launchers", "turninlay-package-windows.cmd"));
-        var packageWsl = File.ReadAllText(Path.Combine(repoRoot, "scripts", "package-launchers", "turninlay-package-wsl.cmd"));
-        var packageScript = File.ReadAllText(Path.Combine(repoRoot, "scripts", "open-turninlay-package.ps1"));
+        var devWindows = File.ReadAllText(Path.Combine(repoRoot, "sidecar-dev-windows.cmd"));
+        var devWsl = File.ReadAllText(Path.Combine(repoRoot, "sidecar-dev-wsl.cmd"));
+        var devScript = File.ReadAllText(Path.Combine(repoRoot, "scripts", "open-sidecar-dev.ps1"));
+        var packageWindows = File.ReadAllText(Path.Combine(repoRoot, "scripts", "package-launchers", "sidecar-package-windows.cmd"));
+        var packageWsl = File.ReadAllText(Path.Combine(repoRoot, "scripts", "package-launchers", "sidecar-package-wsl.cmd"));
+        var packageScript = File.ReadAllText(Path.Combine(repoRoot, "scripts", "open-sidecar-package.ps1"));
         var helper = File.ReadAllText(Path.Combine(repoRoot, "tools", "TurnInlay.SidecarLauncher", "Program.cs"));
+
+        Assert.Contains("open-sidecar-dev.ps1\" -Target Windows", devWindows, StringComparison.Ordinal);
+        Assert.Contains("open-sidecar-dev.ps1\" -Target Wsl", devWsl, StringComparison.Ordinal);
+        Assert.Contains("open-sidecar-package.ps1\" -Target Windows", packageWindows, StringComparison.Ordinal);
+        Assert.Contains("open-sidecar-package.ps1\" -Target Wsl", packageWsl, StringComparison.Ordinal);
 
         foreach (var cmd in new[] { devWindows, devWsl, packageWindows, packageWsl })
         {
@@ -2255,7 +2300,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             "& $launcherHelper launch-current --root $targetDirectory");
         AssertScriptOrder(
             devScript,
-            "$launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory",
+            "$launcherHelper = Join-Path $targetDirectory",
             "& $launcherHelper launch-current --root $targetDirectory");
         AssertScriptOrder(
             packageScript,
@@ -2268,14 +2313,10 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("source-dev", devScript, StringComparison.Ordinal);
         Assert.Contains("resolve-windows-dev-artifact-root.ps1", devScript, StringComparison.Ordinal);
         Assert.Contains("-RepoSourceRoot $RepoSourceRoot -Route \"run-windows\" -Ensure", devScript, StringComparison.Ordinal);
-        Assert.Contains("Assert-StagedLauncherHelper", devScript, StringComparison.Ordinal);
-        Assert.Contains("$launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory", devScript, StringComparison.Ordinal);
         Assert.Contains("TurnInlay.SidecarLauncher.exe", devScript, StringComparison.Ordinal);
         Assert.Contains("TurnInlay.SidecarLauncher.dll", devScript, StringComparison.Ordinal);
         Assert.Contains("TurnInlay.SidecarLauncher.deps.json", devScript, StringComparison.Ordinal);
         Assert.Contains("TurnInlay.SidecarLauncher.runtimeconfig.json", devScript, StringComparison.Ordinal);
-        Assert.Contains("Source-dev OpenCode launcher helper is missing or incomplete", devScript, StringComparison.Ordinal);
-        Assert.Contains("does not build the helper from source at launch time", devScript, StringComparison.Ordinal);
         Assert.Contains("& $launcherHelper @launchArgs", devScript, StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet run --project", devScript, StringComparison.Ordinal);
         Assert.DoesNotContain("TurnInlay.SidecarLauncher.csproj", devScript, StringComparison.Ordinal);
@@ -2329,9 +2370,11 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("$zipName = \"turninlay-$InstallId.$RuntimeIdentifier.zip\"", packagePs1, StringComparison.Ordinal);
         Assert.Contains("$zipChecksumPath = Join-Path $artifactsRoot \"$zipName.sha256\"", packagePs1, StringComparison.Ordinal);
         Assert.Contains("SkipSidecarEnsure cannot produce a portable package", packagePs1, StringComparison.Ordinal);
-        Assert.Contains("turninlay-package-windows.cmd", packagePs1, StringComparison.Ordinal);
-        Assert.Contains("turninlay-package-wsl.cmd", packagePs1, StringComparison.Ordinal);
-        Assert.Contains("open-turninlay-package.ps1", packagePs1, StringComparison.Ordinal);
+        foreach (var launcher in new[] { "sidecar-package-windows.cmd", "sidecar-package-wsl.cmd", "open-sidecar-package.ps1" })
+        {
+            Assert.Contains($"\"{launcher}\"", packagePs1, StringComparison.Ordinal);
+            Assert.Contains($"\"$publish_root/{launcher}\"", packageSh, StringComparison.Ordinal);
+        }
         Assert.Contains("runtimes/linux-x64/native", packagePs1, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_DISABLE_AUTOUPDATE=1", packagePs1, StringComparison.Ordinal);
         Assert.Contains("close the SampleHost", packagePs1, StringComparison.Ordinal);
@@ -2438,27 +2481,6 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.True(markerIndex >= 0, $"Script did not contain marker '{marker}'.");
         var expectedIndex = script.IndexOf(expected, markerIndex, StringComparison.Ordinal);
         Assert.True(expectedIndex >= 0, $"Script should contain '{expected}' after '{marker}'.");
-    }
-
-    private static void AssertDevLauncherHelperCaptureIsGuarded(string script)
-    {
-        const string command = "& $HelperPath @Arguments 2>&1";
-        var commandIndex = script.IndexOf(command, StringComparison.Ordinal);
-        Assert.True(commandIndex >= 0, $"Script did not contain '{command}'.");
-
-        var savedPreferenceIndex = script.LastIndexOf("$previousErrorActionPreference = $ErrorActionPreference", commandIndex, StringComparison.Ordinal);
-        var continuePreferenceIndex = script.LastIndexOf("$ErrorActionPreference = \"Continue\"", commandIndex, StringComparison.Ordinal);
-        Assert.True(savedPreferenceIndex >= 0, "Dev launcher helper capture must save ErrorActionPreference before redirected native stderr.");
-        Assert.True(continuePreferenceIndex > savedPreferenceIndex, "Dev launcher helper capture must set ErrorActionPreference to Continue after saving it.");
-
-        var exitCodeIndex = script.IndexOf("$exitCode = $LASTEXITCODE", commandIndex, StringComparison.Ordinal);
-        var restorePreferenceIndex = script.IndexOf("$ErrorActionPreference = $previousErrorActionPreference", commandIndex, StringComparison.Ordinal);
-        Assert.True(exitCodeIndex > commandIndex, "Dev launcher helper capture must capture LASTEXITCODE after staged helper execution.");
-        Assert.True(restorePreferenceIndex > exitCodeIndex, "Dev launcher helper capture must restore ErrorActionPreference after capturing LASTEXITCODE.");
-
-        Assert.Contains("Format-LauncherFailureOutput -Output $output", script, StringComparison.Ordinal);
-        Assert.Contains("Staged OpenCode launcher helper failed with exit code $exitCode", script, StringComparison.Ordinal);
-        Assert.Contains("Captured helper output: $context", script, StringComparison.Ordinal);
     }
 
     private static string ReadManifestIdentityProperty(string manifestPath, string propertyName)

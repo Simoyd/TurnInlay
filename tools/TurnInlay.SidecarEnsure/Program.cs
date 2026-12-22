@@ -103,7 +103,7 @@ internal static class Program
     private static void WriteTopLevelFailure(string stage, string category, string type, int? exitCode, string message)
     {
         var exitCodeText = exitCode is null ? string.Empty : $" exitCode={exitCode.Value}";
-        Console.Error.WriteLine($"[OpenCode dev sidecar] stage={SanitizeMetadata(stage, "sidecar-ensure")} category={SanitizeMetadata(category, "failure")} type={SanitizeMetadata(type, "Exception")}{exitCodeText}: {message}");
+        Console.Error.WriteLine($"[Dev sidecar] stage={SanitizeMetadata(stage, "sidecar-ensure")} category={SanitizeMetadata(category, "failure")} type={SanitizeMetadata(type, "Exception")}{exitCodeText}: {message}");
     }
 
     private static string SanitizeMetadata(string value, string fallback) =>
@@ -296,7 +296,7 @@ internal static class Program
         var builtExecutable = Path.Combine(bunPackageRoot, "dist", layout.DistName, "bin", layout.ExecutableName);
         if (!File.Exists(builtExecutable))
         {
-            Fail($"The OpenCode build completed but did not produce the exact expected current-RID custom sidecar executable '{builtExecutable}'. Official or wrong-RID sidecars are not accepted as fallbacks.");
+            Fail($"The build completed but did not produce the expected current-RID custom sidecar executable '{builtExecutable}'. Official or wrong-RID sidecars are not accepted as fallbacks.");
         }
 
         EnsureExecutablePermission(builtExecutable);
@@ -705,7 +705,7 @@ internal static class Program
                     selectedDistro,
                     arguments,
                     timeout,
-                    "OpenCode managed WSL linux-x64 sidecar build failed.",
+                    "Managed WSL linux-x64 sidecar build failed.",
                     redactDisplay: true,
                     diagnosticStage: "managed-wsl-bun-build").ConfigureAwait(false);
                 return;
@@ -713,12 +713,12 @@ internal static class Program
             catch (ToolFailureException exception) when (IsTransientManagedWslBuildFailure(exception.Message) && attempt < ManagedWslBuildTransientRetryCount)
             {
                 firstTransientFailure ??= exception;
-                WriteStep($"OpenCode managed WSL sidecar build hit a transient package or network failure; retrying attempt {attempt + 2} of {ManagedWslBuildTransientRetryCount + 1}.");
+                WriteStep($"Managed WSL sidecar build hit a transient package or network failure; retrying attempt {attempt + 2} of {ManagedWslBuildTransientRetryCount + 1}.");
             }
             catch (ToolFailureException exception) when (firstTransientFailure is not null)
             {
                 throw new ToolFailureException(
-                    $"OpenCode managed WSL linux-x64 sidecar build failed after retrying transient package or network failures. First failure: {firstTransientFailure.Message} Final failure: {exception.Message}",
+                    $"Managed WSL linux-x64 sidecar build failed after retrying transient package or network failures. First failure: {firstTransientFailure.Message} Final failure: {exception.Message}",
                     exception.DiagnosticStage,
                     exception.Category,
                     exception.ExitCode,
@@ -3090,7 +3090,7 @@ internal static class Program
             ["run", "build", "--skip-install", "--skip-web-ui"],
             bunPackageRoot,
             bunEnvironment,
-            "OpenCode sidecar build failed.").ConfigureAwait(false);
+            "Sidecar build failed.").ConfigureAwait(false);
     }
 
     private static async Task<WindowsBunBuildWorkspace> CopyUpstreamForWindowsBunBuildAsync(
@@ -4209,7 +4209,7 @@ internal static class Program
             return resolved;
         }
 
-        Fail("Required tool 'bun' was not found in PATH, $BUN_INSTALL/bin, the user Bun install directories, or the supported system install locations. Install Bun before building the repo-recorded OpenCode dev sidecar.");
+        Fail("Required tool 'bun' was not found in PATH, $BUN_INSTALL/bin, the user Bun install directories, or the supported system install locations. Install Bun before building the development sidecar.");
         return "bun";
     }
 
@@ -4373,7 +4373,7 @@ internal static class Program
             return resolved;
         }
 
-        Fail($"Required tool '{name}' was not found. Install it or set PATH so the DebugHost can build the repo-recorded OpenCode dev sidecar.");
+        Fail($"Required tool '{name}' was not found. Install it or set PATH so DebugHost can build the development sidecar.");
         return name;
     }
 
@@ -5397,7 +5397,7 @@ internal static class Program
 
     private static void WriteStep(string message)
     {
-        Console.WriteLine($"[OpenCode dev sidecar] {SanitizeDiagnosticText(message)}");
+        Console.WriteLine($"[Dev sidecar] {SanitizeDiagnosticText(message)}");
     }
 
     private static void Fail(string message)
@@ -5410,7 +5410,7 @@ internal static class Program
         Console.WriteLine("""
 TurnInlay.SidecarEnsure
 
-Ensures the repo-recorded current-RID OpenCode dev sidecar is built, cached, provenance-stamped, and copied app-local.
+Builds, caches and stamps the development sidecar for the current RID, then copies it to the app output.
 
 Usage:
   dotnet TurnInlay.SidecarEnsure.dll --target-dir <sample-output-dir> [--configuration Debug] [--repo-root <path>] [--dev-version <version>] [--force]

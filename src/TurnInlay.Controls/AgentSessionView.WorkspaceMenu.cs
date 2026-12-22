@@ -132,7 +132,7 @@ public partial class AgentSessionView
         {
             var folders = await storageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Select TurnInlay workspace",
+                Title = "Select workspace",
                 AllowMultiple = false,
                 SuggestedStartLocation = await TurnInlayStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(storageProvider, _workspaceSelector.EditorPath).ConfigureAwait(true),
             });
@@ -212,7 +212,7 @@ public partial class AgentSessionView
                 }
 
                 _workspaceEditorOpen = false;
-                SetWorkspaceMenuStatus("Workspace switched. Starting TurnInlay...");
+                SetWorkspaceMenuStatus("Workspace switched. Connecting…");
                 _workspaceOperationInProgress = false;
                 ApplyPropertyState();
                 ScheduleAutomaticStartup();

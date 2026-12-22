@@ -299,7 +299,7 @@ if [ "$dry_run" = true ]; then
 fi
 
 if [ -z "$bun_executable" ]; then
-  printf 'Required tool bun was not found on PATH or common WSL/user install locations. Install Bun or set PATH/BUN_INSTALL so SidecarEnsure can build the repo-recorded OpenCode dev sidecar. Checked: BUN_INSTALL/bin/bun, HOME/.bun/bin/bun, HOME/.local/share/bun/bin/bun, /usr/local/bin/bun, /opt/bun/bin/bun.\n' >&2
+  printf 'Required tool bun was not found on PATH or common WSL/user install locations. Install Bun or set PATH/BUN_INSTALL so SidecarEnsure can build the development sidecar. Checked: BUN_INSTALL/bin/bun, HOME/.bun/bin/bun, HOME/.local/share/bun/bin/bun, /usr/local/bin/bun, /opt/bun/bin/bun.\n' >&2
   exit 2
 fi
 

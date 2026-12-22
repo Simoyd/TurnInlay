@@ -12,37 +12,37 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Get-DevArtifactTargetDirectory {
-    $resolver = Join-Path $PSScriptRoot "resolve-windows-dev-artifact-root.ps1"
-    $artifactRoot = & $resolver -RepoSourceRoot $RepoSourceRoot -Route "run-windows" -Ensure
-    return Join-Path $artifactRoot "bin/TurnInlay.ZellijSampleHost/debug"
-}
-
-function Assert-StagedLauncherHelper {
-    param([string]$TargetDirectory)
+function Get-MissingDevArtifact {
+    param([string]$TargetDirectory, [string]$Target)
     $required = @(
         "TurnInlay.SidecarLauncher.exe",
         "TurnInlay.SidecarLauncher.dll",
         "TurnInlay.SidecarLauncher.deps.json",
-        "TurnInlay.SidecarLauncher.runtimeconfig.json"
+        "TurnInlay.SidecarLauncher.runtimeconfig.json",
+        "TurnInlay.Runtime.dll",
+        "TurnInlay.Core.dll"
     )
-    $missing = @()
+    if ($Target -eq "Windows") {
+        $required += @(
+            "runtimes/win-x64/native/opencode.exe",
+            "runtimes/win-x64/native/turninlay-dev-sidecar.stamp.json",
+            "turninlay-dev-sidecar.win-x64.authority.json"
+        )
+    }
+    else {
+        $required += @(
+            "runtimes/linux-x64/native/opencode-linux-x64-baseline.tar.gz",
+            "runtimes/linux-x64/native/turninlay-wsl-sidecar.manifest.json",
+            "turninlay-dev-sidecar.linux-x64.authority.json"
+        )
+    }
+
     foreach ($name in $required) {
         $path = Join-Path $TargetDirectory $name
-        if (-not (Test-Path -Path $path -PathType Leaf)) {
-            $missing += $path
-            continue
-        }
-        $item = Get-Item -Path $path
-        if ($item.Length -le 0) {
-            $missing += "$path (empty)"
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+            return $name
         }
     }
-    if ($missing.Count -gt 0) {
-        $detail = [string]::Join("; ", $missing)
-        throw "Source-dev OpenCode launcher helper is missing or incomplete under '$TargetDirectory'. Missing required helper file(s): $detail. Run run-windows.cmd from Windows PowerShell first so the source-dev staging route publishes TurnInlay.SidecarLauncher.exe into the Windows-local artifact directory. This provider launcher does not build the helper from source at launch time."
-    }
-    return Join-Path $TargetDirectory "TurnInlay.SidecarLauncher.exe"
 }
 
 function Clear-OpenCodeEnvironment {
@@ -89,7 +89,7 @@ function Clear-OpenCodeEnvironment {
 function Initialize-WindowsProfilePaths {
     param([string]$Label)
     $localAppData = $env:LOCALAPPDATA
-    if ([string]::IsNullOrWhiteSpace($localAppData)) { throw "LOCALAPPDATA is required for the Windows source-dev OpenCode profile." }
+    if ([string]::IsNullOrWhiteSpace($localAppData)) { throw "LOCALAPPDATA is required for the Windows source-dev profile." }
     $root = Join-Path $localAppData "TurnInlay/$Label/sidecar-state"
     $config = Join-Path $root "config"
     $data = Join-Path $root "data"
@@ -115,18 +115,31 @@ function Set-WindowsProfileEnvironment {
 }
 
 if ($OpenCodeArgs.Count -gt 0 -and -not $Cli) {
-    throw "OpenCode launcher arguments are advanced CLI passthrough. Re-run with -Cli to pass arguments intentionally, or use no arguments for the provider-setup TUI."
+    throw "Use -Cli to pass arguments to the sidecar, or omit all arguments to open provider setup."
 }
 
 Clear-OpenCodeEnvironment
 
-$profileLabel = "source-dev"
-$targetDirectory = Get-DevArtifactTargetDirectory
-if (-not (Test-Path -Path $targetDirectory -PathType Container)) {
-    throw "Source-dev OpenCode artifacts are missing at '$targetDirectory'. Run run-windows.cmd from Windows PowerShell first so SidecarEnsure/build stages the repo-selected custom OpenCode artifacts."
-}
-$launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory
+$resolver = Join-Path $PSScriptRoot "resolve-windows-dev-artifact-root.ps1"
+$artifactRoot = & $resolver -RepoSourceRoot $RepoSourceRoot -Route "run-windows" -Ensure
+$targetDirectory = Join-Path $artifactRoot "bin/TurnInlay.ZellijSampleHost/debug"
 
+# Presence only decides whether to stage. The helper still verifies the selected sidecar before launch.
+$missing = Get-MissingDevArtifact $targetDirectory $Target
+if ($missing) {
+    [Console]::Error.WriteLine("Missing or empty $missing. Staging the development sidecar for $Target...")
+    # Use the original checkout path, not pushd's temporary drive. Keep build output off CLI stdout.
+    & (Join-Path $RepoSourceRoot "run-windows.cmd") "--stage-$Target" | ForEach-Object { [Console]::Error.WriteLine($_) }
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    $missing = Get-MissingDevArtifact $targetDirectory $Target
+    if ($missing) {
+        throw "Source-dev staging finished but '$missing' is still missing or empty under '$targetDirectory'."
+    }
+}
+
+$launcherHelper = Join-Path $targetDirectory "TurnInlay.SidecarLauncher.exe"
+$profileLabel = "source-dev"
 if ($Target -eq "Windows") {
     $profilePaths = Initialize-WindowsProfilePaths -Label $profileLabel
     $profileHome = Set-WindowsProfileEnvironment -ProfilePaths $profilePaths

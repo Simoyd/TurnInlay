@@ -96,14 +96,14 @@ public sealed class ManagedWslWorkspacePicker : UserControl
             ItemsSource = _distroNames,
         };
         SetAutomation(_distroSelector, "Discovered Ubuntu WSL distro", "Choose a discovered managed Ubuntu WSL distro. Manual typing remains supported.");
-        _refreshButton = CreateButton("RefreshWslDistrosButton", "Refresh", "Refresh WSL distros", "Discover installed Ubuntu or Ubuntu-* WSL2 distros without starting the OpenCode sidecar.");
+        _refreshButton = CreateButton("RefreshWslDistrosButton", "Refresh", "Refresh WSL distros", "Discover installed Ubuntu or Ubuntu-* WSL2 distros without starting the sidecar.");
         _linuxWorkspacePathBox = CreateTextBox(
             "LinuxWorkspacePathBox",
             "Linux workspace path",
             "/home/user/repo",
             "Absolute Linux path inside the selected Ubuntu distro. /mnt/<drive> is allowed but runs from WSL against a mounted Windows filesystem.");
         _browseButton = CreateButton("BrowseWslWorkspaceButton", "Browse WSL...", "Browse WSL workspace", "Open the platform folder picker at a best-effort WSL UNC location, then convert the selected WSL UNC path back to a Linux path.");
-        _checkButton = CreateButton("CheckWslPathButton", "Check path", "Check WSL workspace path", "Validate the selected Ubuntu distro and Linux workspace path through WSL without starting the OpenCode sidecar.");
+        _checkButton = CreateButton("CheckWslPathButton", "Check path", "Check WSL workspace path", "Validate the selected Ubuntu distro and Linux workspace path through WSL without starting the sidecar.");
         _statusText = new TextBlock
         {
             Name = "ManagedWslPickerStatusText",

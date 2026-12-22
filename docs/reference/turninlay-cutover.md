@@ -14,6 +14,8 @@ Use `TurnInlay.sln` and the `TurnInlay.Core`, `TurnInlay.Runtime` and `TurnInlay
 
 Review [the control contract](control-contract.md) before starting a session. For automatic startup, set the workspace before visual attachment. Rebuild the exact `2.5.1-turninlay.dev` sidecar from the [selected source](../architecture/current-state.md#native-251). Don't mix old executables, stamps, package markers or helper programs with this build. Use a new extraction directory for a portable package. The marker is `turninlay-package.json`.
 
+Update provider setup shortcuts to the [sidecar launchers](../playbooks/agent-workflow-scripts.md#sidecar-launchers): `sidecar-dev-windows.cmd` or `sidecar-dev-wsl.cmd` in a checkout; `sidecar-package-windows.cmd` or `sidecar-package-wsl.cmd` in an extracted package. There are no forwarding scripts. The launcher rename does not change the selected profile or require moving credentials.
+
 ## Local state
 
 Start fresh with a disposable workspace. If you need anything from another installation:

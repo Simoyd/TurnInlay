@@ -82,7 +82,14 @@ For a local portable ZIP, review the [packaging requirements](../../docs/referen
 
 The first argument is the required release ID/profile label used in the package marker and mutable state root; it must be a safe lowercase directory segment. The wrapper is headless, forwards all arguments to `package-zellij-samplehost-portable.ps1`, and uses process-scoped `powershell.exe -ExecutionPolicy Bypass`; it does not launch the sample host GUI. The package is a framework-dependent extracted-folder ZIP: it keeps direct `.exe` launch and app-local sidecar layouts, but the target Windows machine must already have the .NET 10 x64 Runtime or SDK installed. `-SkipSidecarEnsure` is rejected and cannot produce a portable package.
 
-Close the sample before configuring providers for the same profile. The [provider setup launchers](../../docs/playbooks/agent-workflow-scripts.md#opencode-provider-setup-launchers) open OpenCode's own interface. The source launchers require a prior `run-windows.cmd` build; packaged launchers use the package profile instead.
+Close the sample before configuring providers for the same profile. The [sidecar launchers](../../docs/playbooks/agent-workflow-scripts.md#sidecar-launchers) open the OpenCode TUI without opening the sample. Choose the matching Windows PowerShell command:
+
+| Run from | Windows | Managed Ubuntu WSL |
+| --- | --- | --- |
+| Source checkout (`source-dev`) | `.\sidecar-dev-windows.cmd` | `.\sidecar-dev-wsl.cmd` |
+| Extracted package (install ID) | `.\sidecar-package-windows.cmd` | `.\sidecar-package-wsl.cmd` |
+
+Source launchers stage missing files automatically. Windows and WSL use separate provider profiles.
 
 ## Limitations
 

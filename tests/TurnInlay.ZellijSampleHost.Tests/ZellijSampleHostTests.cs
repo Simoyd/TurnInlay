@@ -978,7 +978,7 @@ public sealed partial class ZellijSampleHostTests
                 ModelCatalogLoaderForTesting = (_, _) =>
                 {
                     catalogLoadAttempts++;
-                    throw new InvalidOperationException("Built-in OpenCode sidecar process startup failed. catalog fake sidecar failure");
+                    throw new InvalidOperationException("Built-in sidecar process startup failed. catalog fake sidecar failure");
                 },
             };
             StubSeededPaneLifecycle(window, startOverride: (_, _, _) =>
@@ -992,7 +992,7 @@ public sealed partial class ZellijSampleHostTests
             var pane = window.Tabs[0].Panes[0];
 
             Assert.Equal(ZellijSampleModelCatalogStatus.BuiltInSidecarStartupFailed, window.ModelCatalogForTesting.Status);
-            Assert.Contains("built-in OpenCode sidecar", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("built-in sidecar", window.StatusText, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("provider configuration", window.StatusText, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(1, catalogLoadAttempts);
@@ -1042,7 +1042,7 @@ public sealed partial class ZellijSampleHostTests
                     Assert.Equal(TurnInlayRuntimeTargetKind.WslDistro, configuration.ExecutionTarget?.Kind);
                     Assert.Equal("Ubuntu", configuration.ExecutionTarget?.Authority);
                     Assert.Equal("/home/operator/repo", configuration.ExecutionTarget?.WorkspacePath);
-                    throw new InvalidOperationException("Built-in OpenCode sidecar process startup failed. managed WSL sidecar unavailable");
+                    throw new InvalidOperationException("Built-in sidecar process startup failed. managed WSL sidecar unavailable");
                 },
             };
             var managedWslWorkspace = ZellijSampleWorkspaceReference.ManagedWsl(
@@ -1068,7 +1068,7 @@ public sealed partial class ZellijSampleHostTests
             Assert.Equal(0, startAttempts);
             Assert.True(pane.StartupFailed);
             Assert.Equal(ZellijSampleStartupFailureKind.RuntimeStartupFailed, pane.StartupFailureKind);
-            Assert.Contains("built-in OpenCode sidecar", window.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("built-in sidecar", window.StatusText, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("host-level runtime reset", window.StatusText, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("provider configuration", window.StatusText, StringComparison.OrdinalIgnoreCase);
             Assert.Contains($"Pane storage root: {expectedStorageRoot}", pane.LastStartupErrorDetails, StringComparison.Ordinal);
@@ -4910,11 +4910,11 @@ public sealed partial class ZellijSampleHostTests
             Assert.False(FindControl<TextBox>(workspaceDialog, "Workspace path editor for Managed WSL").IsEnabled);
             AssertManagedWslPickerVisibleAndEnabled(workspaceDialog, "Managed WSL picker for Managed WSL", "Ubuntu", "/home/operator/repo");
             var copy = workspaceDialog.GetVisualDescendants().OfType<TextBlock>().Select(textBlock => textBlock.Text ?? string.Empty).ToArray();
-            Assert.Contains(copy, text => text.Contains("app-owned OpenCode sidecar cache", StringComparison.Ordinal));
+            Assert.Contains(copy, text => text.Contains("installs the sidecar", StringComparison.Ordinal));
             Assert.Contains(copy, text => text.Contains("without sudo", StringComparison.Ordinal));
             Assert.Contains(copy, text => text.Contains("Windows credential copying", StringComparison.Ordinal));
             Assert.Contains(copy, text => text.Contains("provider configuration stays separate", StringComparison.OrdinalIgnoreCase));
-            Assert.Contains(copy, text => text.Contains("remove the app-owned TurnInlay cache directory", StringComparison.Ordinal));
+            Assert.Contains(copy, text => text.Contains("remove only turninlay/sidecars", StringComparison.Ordinal));
             Assert.Contains(copy, text => text == "Ubuntu WSL distro");
             Assert.Contains(copy, text => text == "Linux workspace path");
             workspaceDialog.Close();
@@ -13621,7 +13621,7 @@ public sealed partial class ZellijSampleHostTests
     {
         return window.GetVisualDescendants()
             .OfType<Grid>()
-            .Where(grid => string.Equals(AutomationProperties.GetName(grid), "TurnInlay startup overlay", StringComparison.Ordinal));
+            .Where(grid => string.Equals(AutomationProperties.GetName(grid), "Startup overlay", StringComparison.Ordinal));
     }
 
     private static string[] GetMountedPaneIds(MainWindow window)

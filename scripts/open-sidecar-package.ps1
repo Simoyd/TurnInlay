@@ -25,7 +25,7 @@ function Get-PackageManifest {
     param([string]$PackageRoot)
     $path = Join-Path $PackageRoot "turninlay-package.json"
     if (-not (Test-Path -Path $path -PathType Leaf)) {
-        throw "Package OpenCode launcher requires adjacent turninlay-package.json and will not fall back to source-dev."
+        throw "The sidecar launcher requires adjacent turninlay-package.json and will not fall back to source-dev."
     }
     $manifest = Get-Content -Raw $path | ConvertFrom-Json
     if ($manifest.installId -isnot [string]) { throw "Package marker installId must be a string." }
@@ -36,7 +36,7 @@ function Get-PackageManifest {
 function Get-PackagedLauncherHelper {
     $helper = Join-Path $PSScriptRoot "TurnInlay.SidecarLauncher.exe"
     if (-not (Test-Path -Path $helper -PathType Leaf)) {
-        throw "Packaged OpenCode launcher helper was not found next to this script: $helper"
+        throw "The packaged sidecar launcher was not found next to this script: $helper"
     }
     return $helper
 }
@@ -86,7 +86,7 @@ function Set-WindowsProfileEnvironment {
     param([string]$Label)
     Clear-OpenCodeEnvironment
     $localAppData = $env:LOCALAPPDATA
-    if ([string]::IsNullOrWhiteSpace($localAppData)) { throw "LOCALAPPDATA is required for the packaged Windows OpenCode profile." }
+    if ([string]::IsNullOrWhiteSpace($localAppData)) { throw "LOCALAPPDATA is required for the packaged Windows profile." }
     $root = Join-Path $localAppData "TurnInlay/$Label/sidecar-state"
     $config = Join-Path $root "config"
     $data = Join-Path $root "data"
@@ -100,7 +100,7 @@ function Set-WindowsProfileEnvironment {
 }
 
 if ($OpenCodeArgs.Count -gt 0 -and -not $Cli) {
-    throw "OpenCode package launcher arguments are advanced CLI passthrough. Re-run with -Cli to pass arguments intentionally, or use no arguments for the provider-setup TUI."
+    throw "Use -Cli to pass arguments to the sidecar, or omit all arguments to open provider setup."
 }
 
 Clear-OpenCodeEnvironment
