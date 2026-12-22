@@ -2204,6 +2204,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         foreach (var script in new[] { devScript, packageScript })
         {
+            Assert.StartsWith("[CmdletBinding(PositionalBinding = $false)]", script, StringComparison.Ordinal);
+            Assert.Contains("[Parameter(ValueFromRemainingArguments = $true)]", script, StringComparison.Ordinal);
+            AssertScriptOrder(script, "$PSBoundParameters.ContainsKey(\"Distro\")", "\nClear-OpenCodeEnvironment");
             Assert.Contains("Get-ChildItem Env:", script, StringComparison.Ordinal);
             Assert.Contains("$unsupportedNames", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_AUTH_CONTENT", script, StringComparison.Ordinal);

@@ -7,6 +7,55 @@ namespace TurnInlay.Runtime.Tests;
 public sealed class WindowsDevArtifactResolverTests
 {
     [WindowsPowerShellFact]
+    public async Task ProviderLaunchersKeepCliArgumentsSeparateFromNamedDistro()
+    {
+        var root = CreateTestRoot();
+        try
+        {
+            var repo = CreateFakeRepo(root, "binding fixture");
+            var scripts = Directory.CreateDirectory(Path.Combine(repo, "scripts"));
+            var source = Directory.GetParent(ResolveResolverPath())!.Parent!.FullName;
+            File.WriteAllText(Path.Combine(repo, "turninlay-package.json"), """{"installId":"fixture"}""");
+            foreach (var kind in new[] { "dev", "package" })
+            {
+                // Keep the real CMD and PowerShell binder. Stop before staging or opening any profile.
+                var script = $"open-sidecar-{kind}.ps1";
+                var text = File.ReadAllText(Path.Combine(source, "scripts", script)).ReplaceLineEndings("\n");
+                var end = text.IndexOf("\nClear-OpenCodeEnvironment\n", StringComparison.Ordinal);
+                Assert.True(end > 0);
+                File.WriteAllText(Path.Combine(kind == "dev" ? scripts.FullName : repo, script),
+                    text[..end] + "\n[Console]::WriteLine(\"$Target|$Distro|$($OpenCodeArgs -join '|')\")\n");
+
+                foreach (var target in new[] { "windows", "wsl" })
+                {
+                    var wrapper = $"sidecar-{kind}-{target}.cmd";
+                    var folder = kind == "dev" ? source : Path.Combine(source, "scripts", "package-launchers");
+                    var launcher = Path.Combine(repo, wrapper);
+                    File.Copy(Path.Combine(folder, wrapper), launcher);
+                    var env = new Dictionary<string, string> { ["TEST_LAUNCHER"] = launcher };
+                    var result = await RunPowerShellAsync(root, env,
+                        "& $env:TEST_LAUNCHER -Cli auth list --format json; exit $LASTEXITCODE");
+                    Assert.Equal(0, result.ExitCode);
+                    Assert.Equal(target == "windows" ? "Windows||auth|list|--format|json" : "Wsl||auth|list|--format|json", result.StandardOutput);
+                    if (target == "wsl")
+                    {
+                        var named = await RunPowerShellAsync(root, env,
+                            "& $env:TEST_LAUNCHER -Distro Ubuntu -Cli api GET /api/info; exit $LASTEXITCODE");
+                        Assert.Equal(0, named.ExitCode);
+                        Assert.Equal("Wsl|Ubuntu|api|GET|/api/info", named.StandardOutput);
+                    }
+                    var blank = await RunPowerShellAsync(root, env, "& $env:TEST_LAUNCHER -Distro '   '; exit $LASTEXITCODE");
+                    Assert.NotEqual(0, blank.ExitCode);
+                }
+            }
+        }
+        finally
+        {
+            DeleteTestRoot(root);
+        }
+    }
+
+    [WindowsPowerShellFact]
     public async Task ProviderLaunchersRequestOnlyTheirMissingTargetAndStopOnBuildFailure()
     {
         var root = CreateTestRoot();

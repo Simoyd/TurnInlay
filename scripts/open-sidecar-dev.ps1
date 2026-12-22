@@ -1,3 +1,4 @@
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("Windows", "Wsl")]
@@ -114,6 +115,9 @@ function Set-WindowsProfileEnvironment {
     return [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
 }
 
+if ($PSBoundParameters.ContainsKey("Distro") -and ($Target -ne "Wsl" -or [string]::IsNullOrWhiteSpace($Distro))) {
+    throw "-Distro requires a nonblank name and a WSL launcher."
+}
 if ($OpenCodeArgs.Count -gt 0 -and -not $Cli) {
     throw "Use -Cli to pass arguments to the sidecar, or omit all arguments to open provider setup."
 }
@@ -154,7 +158,7 @@ if ($Target -eq "Windows") {
 }
 
 $launchArgs = @("launch-managed-wsl", "--package-root", $targetDirectory, "--state-label", $profileLabel, "--target", $Target)
-if (-not [string]::IsNullOrWhiteSpace($Distro)) { $launchArgs += @("--distro", $Distro) }
+if ($PSBoundParameters.ContainsKey("Distro")) { $launchArgs += @("--distro", $Distro) }
 $launchArgs += @("--")
 $launchArgs += $OpenCodeArgs
 & $launcherHelper @launchArgs
